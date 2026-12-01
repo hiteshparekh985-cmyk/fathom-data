@@ -1,0 +1,278 @@
+import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+import { z } from "zod";
+import { requireAllowedEmail, requireAuth } from "../middleware/auth.js";
+import { supabase } from "../lib/supabase.js";
+import { loadConnections, toPublic } from "../services/connections.js";
+import { arrivalsSince, getSyncState, prioritize, startSync } from "../services/sync.js";
+import { ownNames, withDisplayTitle } from "../services/titles.js";
+import { connections } from "./connections.js";
+import { media } from "./media.js";
+import { hasThumbnail } from "../services/thumbnails.js";
+
+// Every route added to this router requires a logged-in user.
+export const api = Router();
+api.use(requireAuth);
+
+// A playing video asks for a chunk every few seconds, far more often than
+// anyone clicks. It gets its own, larger allowance so that watching a
+// recording cannot lock the viewer out of the rest of the app.
+export const isMediaPath = (path: string) => /^\/(api\/)?recordings\/\d+\/media\//.test(path);
+
+// Each user gets their own allowance, so one person cannot use up everyone's.
+api.use(
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 600,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (_req, res) => String(res.locals.user.id),
+    message: { error: "Too many requests" },
+    skip: (req) => isMediaPath(req.path),
+  }),
+);
+const mediaLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 6000,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (_req, res) => String(res.locals.user.id),
+  message: { error: "Too many requests" },
+});
+
+api.get("/me", (_req, res) => {
+  const { id, email } = res.locals.user;
+  res.json({ id, email });
+});
+
+// Everything below also requires the user's email to be in ALLOWED_EMAILS.
+api.use(requireAllowedEmail);
+
+api.use("/connections", connections);
+api.use("/recordings/:id/media", mediaLimit, media);
+
+const PAGE_SIZE = 24;
+const LIST_COLUMNS = [
+  "recording_id",
+  "title",
+  "meeting_title",
+  "url",
+  "share_url",
+  "recording_start_time",
+  "recording_end_time",
+  "recorded_by_name",
+  "recorded_by_email",
+  "calendar_invitees",
+  "speakers",
+  "has_transcript",
+  "has_summary",
+  "content_synced_at",
+].join(",");
+
+// Postgres / PostgREST codes for "that column or table does not exist":
+// supabase/connections.sql has not been run yet.
+const MISSING_SCHEMA_CODES = ["42703", "42P01", "PGRST204", "PGRST205"];
+
+const emptyOr = <T extends z.ZodType>(schema: T) => z.union([z.literal(""), schema]).default("");
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const listQuery = z.object({
+  q: z.string().trim().max(100).default(""),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  // Connection id: show only that Fathom account's recordings. Empty = all accounts.
+  account: emptyOr(z.uuid()),
+  // Recording date range, as calendar days in the visitor's timezone.
+  from: emptyOr(day),
+  to: emptyOr(day),
+  // Visitor's offset from UTC in minutes (India = 330), so "a day" means their day.
+  tz: z.coerce.number().int().min(-840).max(840).default(0),
+  // complete: transcript and summary are here. pending: not fetched yet.
+  // incomplete: fetched, but Fathom had no transcript or no summary.
+  status: emptyOr(z.enum(["complete", "pending", "incomplete"])),
+  sort: z.enum(["newest", "oldest", "title"]).default("newest"),
+});
+
+// Start of a calendar day in the visitor's timezone, as a UTC instant.
+function dayStart(value: string, tzMinutes: number, addDays = 0): string {
+  const [year, month, date] = value.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date + addDays) - tzMinutes * 60000).toISOString();
+}
+
+const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
+
+api.get("/recordings", async (req, res) => {
+  const parsed = listQuery.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid request" });
+    return;
+  }
+  const { q, page, account, from, to, tz, status, sort } = parsed.data;
+
+  const { data: accounts, error: accountsError } = await loadConnections().then(
+    (data) => ({ data, error: null }),
+    (error: Error) => ({ data: null, error }),
+  );
+  if (!accounts) {
+    if (/does not exist|schema cache/i.test(accountsError.message)) {
+      res.status(503).json({ error: "migration_required" });
+      return;
+    }
+    throw accountsError;
+  }
+
+  const selected = account ? accounts.find((c) => c.id === account) : undefined;
+  if (account && !selected) {
+    res.status(400).json({ error: "Invalid request" });
+    return;
+  }
+
+  // All filtering, sorting and paging happens in the database.
+  let query = supabase.from("recordings").select(LIST_COLUMNS, { count: "exact" });
+
+  if (selected) {
+    // An account's recordings are the ones it recorded (Fathom's recorded_by).
+    // Before its email is known, fall back to the ones it synced.
+    query = selected.fathom_user_email
+      ? query.ilike("recorded_by_email", escapeLike(selected.fathom_user_email))
+      : query.eq("connection_id", selected.id);
+  }
+  if (q) query = query.ilike("title", `%${escapeLike(q)}%`);
+  if (from) query = query.gte("recording_start_time", dayStart(from, tz));
+  if (to) query = query.lt("recording_start_time", dayStart(to, tz, 1));
+
+  if (status === "complete") query = query.eq("has_transcript", true).eq("has_summary", true);
+  if (status === "pending") query = query.is("content_synced_at", null);
+  if (status === "incomplete") {
+    query = query.not("content_synced_at", "is", null).or("has_transcript.eq.false,has_summary.eq.false");
+  }
+
+  query =
+    sort === "title"
+      ? query.order("title", { ascending: true, nullsFirst: false })
+      : query.order("recording_start_time", { ascending: sort === "oldest", nullsFirst: false });
+  // A stable second key keeps pages from overlapping when two rows tie.
+  query = query.order("recording_id", { ascending: false });
+
+  const start = (page - 1) * PAGE_SIZE;
+  const { data, count, error } = await query.range(start, start + PAGE_SIZE - 1);
+  if (error) {
+    if (MISSING_SCHEMA_CODES.includes(error.code)) {
+      res.status(503).json({ error: "migration_required" });
+      return;
+    }
+    throw new Error(`Listing recordings failed: ${error.message}`);
+  }
+
+  const own = ownNames(accounts);
+  type ListRow = { recording_id: number; title: string | null; recorded_by_name: string | null; speakers: unknown };
+  res.json({
+    // has_thumbnail: a cover image is stored, so the card can show it straight away.
+    items: (data as unknown as ListRow[]).map((row) => ({
+      ...withDisplayTitle(row, own),
+      has_thumbnail: hasThumbnail(row.recording_id),
+    })),
+    total: count ?? 0,
+    page,
+    pageSize: PAGE_SIZE,
+    accounts: accounts.map(toPublic),
+  });
+});
+
+const MAX_ANNOUNCED_TITLES = 5;
+
+// New recordings since `since` (a time this endpoint returned earlier as
+// `now`), grouped by the Fathom account they came from. Open pages ask this
+// every few seconds to announce new meetings. Without `since` it only tells
+// the time, which becomes the caller's starting point.
+api.get("/recordings/new", async (req, res) => {
+  const since = z.coerce.number().int().min(0).safeParse(req.query.since);
+  const now = Date.now();
+  const fresh = since.success ? arrivalsSince(since.data) : [];
+  if (fresh.length === 0) {
+    res.json({ now, total: 0, groups: [] });
+    return;
+  }
+
+  const accounts = await loadConnections();
+  const own = ownNames(accounts);
+  // Titles of the newest few per account; the rest are only counted.
+  const wanted = accounts.flatMap((account) =>
+    fresh.filter((arrival) => arrival.connectionId === account.id).slice(-MAX_ANNOUNCED_TITLES).map((arrival) => arrival.recordingId),
+  );
+  const { data, error } = await supabase
+    .from("recordings")
+    .select("recording_id,title,recorded_by_name,speakers,recording_start_time")
+    .in("recording_id", wanted)
+    .order("recording_start_time", { ascending: false, nullsFirst: false });
+  if (error) throw new Error(`Loading new recordings failed: ${error.message}`);
+  const rows = (data ?? []).map((row) => withDisplayTitle(row, own));
+
+  const groups = accounts
+    .map((account) => {
+      const mine = fresh.filter((arrival) => arrival.connectionId === account.id);
+      const ids = new Set(mine.map((arrival) => arrival.recordingId));
+      return {
+        account: { id: account.id, email: account.fathom_user_email, name: account.fathom_user_name, label: account.label },
+        count: mine.length,
+        items: rows
+          .filter((row) => ids.has(row.recording_id))
+          .map((row) => ({ recording_id: row.recording_id, title: row.display_title ?? row.title })),
+      };
+    })
+    .filter((group) => group.count > 0);
+
+  res.json({ now, total: groups.reduce((sum, group) => sum + group.count, 0), groups });
+});
+
+api.get("/recordings/:id", async (req, res) => {
+  const id = z.coerce.number().int().positive().safeParse(req.params.id);
+  if (!id.success) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+
+  const { data, error } = await supabase
+    .from("recordings")
+    .select("*")
+    .eq("recording_id", id.data)
+    .maybeSingle();
+  if (error) throw new Error(`Loading recording failed: ${error.message}`);
+  if (!data) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  // Someone is looking at a recording whose transcript and summary have not
+  // been fetched yet: fetch this one before the rest of the queue.
+  if (data.content_synced_at === null && data.connection_id) prioritize(data.recording_id);
+  const own = ownNames(await loadConnections());
+  res.json({ ...withDisplayTitle(data, own), neighbors: await neighbors(data.recording_start_time, own) });
+});
+
+type Neighbor = { recording_id: number; title: string | null; display_title: string | null } | null;
+
+// The recordings just after and just before this one in time, for the
+// "newer" and "older" buttons.
+async function neighbors(startTime: string | null, own: string[]): Promise<{ newer: Neighbor; older: Neighbor }> {
+  if (!startTime) return { newer: null, older: null };
+  const next = async (newer: boolean): Promise<Neighbor> => {
+    const base = supabase.from("recordings").select("recording_id,title,recorded_by_name,speakers");
+    const { data, error } = await (newer ? base.gt("recording_start_time", startTime) : base.lt("recording_start_time", startTime))
+      .order("recording_start_time", { ascending: newer })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(`Loading neighbouring recording failed: ${error.message}`);
+    if (!data) return null;
+    const { recording_id, title, display_title } = withDisplayTitle(data, own);
+    return { recording_id, title, display_title };
+  };
+  const [newer, older] = await Promise.all([next(true), next(false)]);
+  return { newer, older };
+}
+
+api.get("/sync", (_req, res) => {
+  res.json(getSyncState());
+});
+
+api.post("/sync", (_req, res) => {
+  res.status(202).json(startSync());
+});
