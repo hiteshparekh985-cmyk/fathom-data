@@ -11,6 +11,7 @@ import TextField from "@mui/material/TextField";
 import SearchIcon from "@mui/icons-material/Search";
 import { DateField } from "./date-field";
 import { LinkButton } from "./link-button";
+import { FilterProgress } from "./filter-progress";
 
 const shrink = { inputLabel: { shrink: true } };
 // Drop-down lists drawn by the app (not the browser), so they match the rest
@@ -136,7 +137,7 @@ export function RecordingFilters({ accounts, projects, values }) {
       replace
       scroll={false}
       variant="outlined"
-      sx={{ p: 2, mb: 4, borderRadius: 1.5 }}
+      sx={{ p: 2, mb: 4, borderRadius: 1.5, position: "relative", overflow: "hidden" }}
     >
       <input type="hidden" name="tz" value={tz} />
       {/* Fields share each row and wrap as the space narrows; search gets the most room. */}
@@ -261,6 +262,7 @@ export function RecordingFilters({ accounts, projects, values }) {
           </LinkButton>
         )}
       </Box>
+      <FilterProgress />
     </Paper>
   );
 }
