@@ -1,6 +1,6 @@
 "use client";
 
-import NextLink from "next/link";
+import { PagerLink } from "./pager-link";
 import Box from "@mui/material/Box";
 import Pagination from "@mui/material/Pagination";
 import PaginationItem from "@mui/material/PaginationItem";
@@ -56,7 +56,7 @@ export function Pager({ page, pageCount, total, pageSize, basePath, query }) {
         renderItem={(item) =>
           // Disabled arrows and the "…" gaps are not links.
           item.page && !item.disabled && item.type !== "start-ellipsis" && item.type !== "end-ellipsis" ? (
-            <PaginationItem component={NextLink} href={href(item.page)} {...item} />
+            <PaginationItem component={PagerLink} href={href(item.page)} {...item} />
           ) : (
             <PaginationItem {...item} />
           )
