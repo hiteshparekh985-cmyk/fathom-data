@@ -20,6 +20,7 @@ export const metadata = { title: "Recordings" };
 const SORTS = ["newest", "oldest", "title"];
 const STATUSES = ["complete", "pending", "incomplete"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ID = /^[0-9a-f-]{36}$/i;
 
 export default function DashboardPage({ searchParams }) {
   return (
@@ -41,6 +42,8 @@ function readFilters(params) {
     from: DAY.test(text("from")) ? text("from") : "",
     to: DAY.test(text("to")) ? text("to") : "",
     status: STATUSES.includes(text("status")) ? text("status") : "",
+    project: ID.test(text("project")) || ["unassigned", "review"].includes(text("project")) ? text("project") : "",
+    client: ID.test(text("client")) ? text("client") : "",
     sort: SORTS.includes(text("sort")) ? text("sort") : "newest",
     tz: Number.isInteger(tz) && Math.abs(tz) <= 840 ? tz : 0,
     page: Math.max(1, Number.parseInt(text("page"), 10) || 1),
@@ -72,7 +75,7 @@ async function Recordings({ searchParams }) {
 
   const pageCount = Math.max(1, Math.ceil(data.total / data.pageSize));
   const selected = data.accounts.find((account) => account.id === filters.account);
-  const filtered = Boolean(filters.q || filters.account || filters.from || filters.to || filters.status);
+  const filtered = Boolean(filters.q || filters.account || filters.from || filters.to || filters.status || filters.project || filters.client);
 
   return (
     <>
@@ -97,10 +100,10 @@ async function Recordings({ searchParams }) {
       <NewMeetingsAlert />
       <AttentionNotice accounts={data.accounts} />
 
-      <RecordingFilters accounts={data.accounts} values={filters} />
+      <RecordingFilters accounts={data.accounts} projects={data.projects} values={filters} />
 
       {data.items.length > 0 ? (
-        <RecordingList items={data.items} grouped={filters.sort !== "title"} />
+        <RecordingList items={data.items} projects={data.projects} grouped={filters.sort !== "title"} />
       ) : (
         <Paper variant="outlined" sx={{ px: 3, py: 8, textAlign: "center", borderRadius: 1.5 }}>
           <Typography sx={{ fontWeight: 600, mb: 0.5 }}>

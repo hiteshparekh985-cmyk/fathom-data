@@ -3,6 +3,7 @@ import NextLink from "next/link";
 import Box from "@mui/material/Box";
 import Container from "@mui/material/Container";
 import Skeleton from "@mui/material/Skeleton";
+import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import ManageAccountsOutlinedIcon from "@mui/icons-material/ManageAccountsOutlined";
 import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
 import { getCurrentUser } from "@/lib/auth";
@@ -14,6 +15,7 @@ const NAVBAR_HEIGHT = 60;
 
 const NAV = [
   { key: "recordings", label: "Recordings", href: "/dashboard", icon: VideoLibraryOutlinedIcon },
+  { key: "projects", label: "Projects", href: "/projects", icon: FolderOutlinedIcon },
   { key: "accounts", label: "Fathom accounts", href: "/accounts", icon: ManageAccountsOutlinedIcon },
 ];
 

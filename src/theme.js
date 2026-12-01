@@ -232,7 +232,10 @@ export const theme = createTheme({
     },
     MuiBackdrop: {
       styleOverrides: {
-        root: { "&:not(.MuiBackdrop-invisible)": { backgroundColor: "rgba(0, 0, 0, 0.32)", backdropFilter: "blur(3px)" } },
+        // Plain dim layer, no backdrop-filter: a full-window blur behind a
+        // dialog made Chrome drop the dialog from Windows screen captures
+        // (Win+Shift+S). Darker than before to keep the dialog standing out.
+        root: { "&:not(.MuiBackdrop-invisible)": { backgroundColor: "rgba(0, 0, 0, 0.4)" } },
       },
     },
     MuiLinearProgress: {
