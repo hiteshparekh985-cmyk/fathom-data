@@ -20,6 +20,7 @@ import { DateTime } from "@/components/date-time";
 import { LinkButton } from "@/components/link-button";
 import { PersonAvatar } from "@/components/person-avatar";
 import { PlaybackProvider } from "@/components/playback";
+import { ProjectPicker } from "@/components/project-picker";
 import { RecordingPlayer } from "@/components/recording-player";
 import { TranscriptView } from "@/components/transcript-view";
 import { api, isApiError, isNetworkError } from "@/lib/api";
@@ -45,13 +46,27 @@ export default function RecordingPage({ params }) {
   );
 }
 
+// Names of the matched clients, from all projects' clients.
+function clientNames(projects, ids = []) {
+  const names = new Map(projects.flatMap((p) => p.clients.map((c) => [c.id, c.name])));
+  return ids.map((id) => names.get(id)).filter(Boolean);
+}
+
 async function Recording({ params }) {
   const { id } = await params;
   if (!/^\d{1,18}$/.test(id)) notFound();
 
   let recording;
+  let projects;
   try {
-    recording = await api(`/api/recordings/${id}`);
+    // The project list is optional here: without it the page still works, just without the picker.
+    [recording, projects] = await Promise.all([
+      api(`/api/recordings/${id}`),
+      api("/api/projects").then(
+        (data) => data.items,
+        () => null,
+      ),
+    ]);
   } catch (error) {
     if (isApiError(error) && error.status === 404) notFound();
     if (isApiError(error) && error.status === 403) {
@@ -152,6 +167,17 @@ async function Recording({ params }) {
                     {recording.recorded_by_email}
                   </Typography>
                 )}
+              </Detail>
+            )}
+            {projects && recording.project_status && (
+              <Detail label="Project">
+                <ProjectPicker
+                  recordingId={recording.recording_id}
+                  projectId={recording.project_id ?? ""}
+                  status={recording.project_status}
+                  clients={clientNames(projects, recording.client_ids)}
+                  projects={projects}
+                />
               </Detail>
             )}
             {people.length > 0 && (

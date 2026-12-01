@@ -11,7 +11,8 @@ const ISO_DAY = "YYYY-MM-DD";
 
 // A date input with the app's own calendar. Inside a form it sends the chosen
 // day as YYYY-MM-DD under `name` (empty when no day is chosen).
-export function DateField({ name, label, defaultValue, sx }) {
+// onChange (optional) is called after a day is chosen or cleared.
+export function DateField({ name, label, defaultValue, sx, onChange }) {
   const [value, setValue] = useState(defaultValue ? dayjs(defaultValue, ISO_DAY) : null);
   const chosen = value?.isValid() ? value.format(ISO_DAY) : "";
 
@@ -22,7 +23,11 @@ export function DateField({ name, label, defaultValue, sx }) {
         <DatePicker
           label={label}
           value={value}
-          onChange={setValue}
+          onChange={(day) => {
+            setValue(day);
+            // Only whole days (or empty), not every keystroke while typing a date.
+            if (!day || day.isValid()) onChange?.();
+          }}
           format="DD MMM YYYY"
           slotProps={{
             textField: { size: "small", fullWidth: true },

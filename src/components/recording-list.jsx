@@ -33,7 +33,8 @@ const MAX_TILES = 4;
 // Days depend on the visitor's timezone, so the groups are built in the
 // browser; the server sends plain placeholders of the same size.
 // With grouped=false (sorting by title) the cards are shown as one flat grid.
-export function RecordingList({ items, grouped = true }) {
+export function RecordingList({ items, projects = [], grouped = true }) {
+  const projectLabel = labeller(projects);
   const inBrowser = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -70,7 +71,7 @@ export function RecordingList({ items, grouped = true }) {
           )}
           <Box sx={GRID}>
             {group.items.map((recording) => (
-              <RecordingCard key={recording.recording_id} recording={recording} showDate={!grouped} />
+              <RecordingCard key={recording.recording_id} recording={recording} showDate={!grouped} project={projectLabel(recording)} />
             ))}
           </Box>
         </Box>
@@ -108,7 +109,22 @@ function secondsBetween(start, end) {
   return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
 }
 
-function RecordingCard({ recording, showDate }) {
+// "C-Chandler-Oscar · Oscar, Varsha" for a recording, from its project and
+// matched clients. null when it has no project and no clients.
+function labeller(projects) {
+  const projectNames = new Map(projects.map((p) => [p.id, p.name]));
+  const clientNames = new Map(projects.flatMap((p) => p.clients.map((c) => [c.id, c.name])));
+  return (recording) => {
+    const clients = (recording.client_ids ?? []).map((id) => clientNames.get(id)).filter(Boolean).join(", ");
+    let project = projectNames.get(recording.project_id) ?? "";
+    if (recording.project_status === "review") project = "Needs review";
+    else if (project && recording.project_status === "unsure") project += " (unsure)";
+    const label = [project, clients].filter(Boolean).join(" · ");
+    return label || null;
+  };
+}
+
+function RecordingCard({ recording, showDate, project }) {
   // display_title: who the call was with, for calls Fathom left untitled.
   const title = recording.display_title || recording.title || recording.meeting_title || "Untitled recording";
   const duration = formatDuration(recording.recording_start_time, recording.recording_end_time);
@@ -250,6 +266,11 @@ function RecordingCard({ recording, showDate }) {
           {recording.recorded_by_email && (
             <Typography noWrap color="textSecondary" sx={{ fontSize: 12.5, mt: 0.25 }}>
               {recording.recorded_by_email}
+            </Typography>
+          )}
+          {project && (
+            <Typography noWrap color="primary" sx={{ fontSize: 12.5, mt: 0.25, fontWeight: 500 }} title={project}>
+              {project}
             </Typography>
           )}
         </Box>
