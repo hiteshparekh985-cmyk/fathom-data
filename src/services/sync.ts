@@ -13,6 +13,7 @@ import {
   type Connection,
 } from "./connections.js";
 import { describeError, saveRuns, type RunLog } from "./sync-history.js";
+import { scheduleMatching } from "./projects.js";
 
 type SyncState = {
   running: boolean;
@@ -136,6 +137,8 @@ async function run() {
     state.currentAccount = null;
     state.finishedAt = new Date().toISOString();
     await saveRuns([...logs.values()]);
+    // New recordings, and ones whose transcript just arrived, get their project.
+    scheduleMatching("new");
   }
 }
 
@@ -279,6 +282,8 @@ function content(transcript: unknown[] | null, summary: FathomMeeting["default_s
     summary_template: summary?.template_name ?? null,
     summary_markdown: summary?.markdown_formatted ?? null,
     content_synced_at: new Date().toISOString(),
+    // New transcript: the next matching run looks at this recording again.
+    project_matched_at: null,
   };
 }
 
