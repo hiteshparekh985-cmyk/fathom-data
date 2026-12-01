@@ -3,6 +3,7 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import Form from "next/form";
 import Box from "@mui/material/Box";
+import ListSubheader from "@mui/material/ListSubheader";
 import MenuItem from "@mui/material/MenuItem";
 import InputAdornment from "@mui/material/InputAdornment";
 import Paper from "@mui/material/Paper";
@@ -23,7 +24,15 @@ const select = {
         paper: {
           variant: "outlined",
           elevation: 0,
-          sx: { mt: 0.75, borderRadius: 1.5, boxShadow: "0 12px 32px rgba(15, 23, 42, 0.14)", maxHeight: 320 },
+          // A long list still scrolls (wheel, touch, arrow keys); the bar itself is not drawn.
+          sx: {
+            mt: 0.75,
+            borderRadius: 1.5,
+            boxShadow: "0 12px 32px rgba(15, 23, 42, 0.14)",
+            maxHeight: 320,
+            scrollbarWidth: "none",
+            "&::-webkit-scrollbar": { display: "none" },
+          },
         },
         list: { sx: { p: 0.75 } },
       },
@@ -32,6 +41,50 @@ const select = {
 };
 const option = { fontSize: 14, borderRadius: 1, minHeight: 36, "&.Mui-selected": { fontWeight: 600 } };
 const SEARCH_DELAY_MS = 500;
+
+// A drop-down with a search box on top: the list opens with the cursor in the
+// box, and the typed text is forgotten when the list closes.
+const searchable = (setQuery) => ({
+  ...select,
+  select: {
+    ...select.select,
+    onClose: () => setQuery(""),
+    MenuProps: { ...select.select.MenuProps, autoFocus: false },
+  },
+});
+
+const matches = (label, query) => label.toLowerCase().includes(query.trim().toLowerCase());
+
+// The search box of such a drop-down. Called as a function, not used as a
+// component: the list only accepts its rows as direct children.
+function searchRow(query, setQuery, label) {
+  return (
+    <ListSubheader sx={{ p: 0, pb: 0.75, lineHeight: "normal", bgcolor: "background.paper", borderRadius: 1 }}>
+      <TextField
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        // Typing must not jump to a row that starts with the typed letter.
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") event.stopPropagation();
+        }}
+        placeholder={label}
+        size="small"
+        fullWidth
+        autoFocus
+        slotProps={{
+          htmlInput: { "aria-label": label, maxLength: 100 },
+          input: {
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon fontSize="small" />
+              </InputAdornment>
+            ),
+          },
+        }}
+      />
+    </ListSubheader>
+  );
+}
 
 // Filter bar for the recordings list. The choices go into the URL and the
 // backend does the filtering, sorting and paging. Every change applies at
@@ -50,6 +103,9 @@ export function RecordingFilters({ accounts, projects, values }) {
   const [project, setProject] = useState(values.project);
   const [client, setClient] = useState(values.client);
   const [seen, setSeen] = useState(values);
+  // What is typed in the search box of the project and of the client list.
+  const [projectQuery, setProjectQuery] = useState("");
+  const [clientQuery, setClientQuery] = useState("");
   if (seen.project !== values.project || seen.client !== values.client) {
     setSeen(values);
     setProject(values.project);
@@ -136,17 +192,25 @@ export function RecordingFilters({ accounts, projects, values }) {
             setClient("");
             apply();
           }}
-          slotProps={select}
+          slotProps={searchable(setProjectQuery)}
           sx={{ "&&": { flex: "1.4 1 170px" } }}
         >
+          {searchRow(projectQuery, setProjectQuery, "Search projects")}
           <MenuItem sx={option} value="">All projects</MenuItem>
-          {projects.map((p) => (
-            <MenuItem key={p.id} value={p.id} sx={option}>
-              {p.name}
-            </MenuItem>
-          ))}
-          <MenuItem sx={option} value="unassigned">No project found</MenuItem>
-          <MenuItem sx={option} value="review">Needs review (two projects matched)</MenuItem>
+          {/* The chosen one always stays in the list, so the field keeps showing it. */}
+          {projects
+            .filter((p) => p.id === project || matches(p.name, projectQuery))
+            .map((p) => (
+              <MenuItem key={p.id} value={p.id} sx={option}>
+                {p.name}
+              </MenuItem>
+            ))}
+          {(project === "unassigned" || matches("No project found", projectQuery)) && (
+            <MenuItem sx={option} value="unassigned">No project found</MenuItem>
+          )}
+          {(project === "review" || matches("Needs review (two projects matched)", projectQuery)) && (
+            <MenuItem sx={option} value="review">Needs review (two projects matched)</MenuItem>
+          )}
         </TextField>
 
         <TextField
@@ -160,14 +224,17 @@ export function RecordingFilters({ accounts, projects, values }) {
             setClient(event.target.value);
             apply();
           }}
-          slotProps={select}
+          slotProps={searchable(setClientQuery)}
         >
+          {searchRow(clientQuery, setClientQuery, "Search clients")}
           <MenuItem sx={option} value="">All clients</MenuItem>
-          {clientOptions.map((c) => (
-            <MenuItem key={c.id} value={c.id} sx={option}>
-              {c.label}
-            </MenuItem>
-          ))}
+          {clientOptions
+            .filter((c) => c.id === client || matches(c.label, clientQuery))
+            .map((c) => (
+              <MenuItem key={c.id} value={c.id} sx={option}>
+                {c.label}
+              </MenuItem>
+            ))}
         </TextField>
 
         <DateField key={`from-${values.from}`} name="from" label="From" defaultValue={values.from} onChange={apply} sx={{ flex: "1 1 165px" }} />
