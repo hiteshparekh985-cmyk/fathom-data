@@ -79,6 +79,13 @@ export function markSynced(id: string, syncedAt: string) {
   return update(id, { last_synced_at: syncedAt, connection_status: "active" });
 }
 
+// False for an API-key account whose key was taken out of FATHOM_ACCOUNTS.
+// Such an account is no longer listed or synced; the recordings already
+// copied from it stay. Putting the key back brings the account back.
+export function isConfigured(connection: Connection): boolean {
+  return connection.auth_type !== "api_key" || fathomAccounts.some((account) => account.label === connection.label);
+}
+
 // Makes sure every account in FATHOM_ACCOUNTS has a row, so API-key accounts
 // and OAuth accounts are listed, filtered and synced the same way.
 export async function ensureApiKeyConnections(): Promise<void> {

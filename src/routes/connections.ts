@@ -9,6 +9,7 @@ import {
   createOAuthConnection,
   deleteConnection,
   ensureApiKeyConnections,
+  isConfigured,
   identify,
   loadConnection,
   loadConnections,
@@ -40,7 +41,7 @@ connections.get("/", async (_req, res) => {
   let all: Connection[];
   try {
     await ensureApiKeyConnections();
-    all = await loadConnections();
+    all = (await loadConnections()).filter(isConfigured);
   } catch (err) {
     // supabase/connections.sql has not been run yet.
     if (err instanceof Error && /does not exist|schema cache/i.test(err.message)) {

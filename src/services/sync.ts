@@ -5,6 +5,7 @@ import {
   ConnectionExpiredError,
   displayName,
   ensureApiKeyConnections,
+  isConfigured,
   identify,
   loadConnections,
   markSynced,
@@ -111,7 +112,7 @@ async function run() {
   try {
     await ensureApiKeyConnections();
     // Expired connections need the user to reconnect; skip them instead of failing every time.
-    let connections = (await loadConnections()).filter((c) => c.connection_status !== "expired");
+    let connections = (await loadConnections()).filter((c) => c.connection_status !== "expired" && isConfigured(c));
 
     // One account at a time. A broken account stops that account only.
     state.phase = "meetings";
