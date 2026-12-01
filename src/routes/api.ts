@@ -9,6 +9,9 @@ import { ownNames, withDisplayTitle } from "../services/titles.js";
 import { connections } from "./connections.js";
 import { media } from "./media.js";
 import { hasThumbnail } from "../services/thumbnails.js";
+import { validateBody } from "../middleware/validate.js";
+import { loadProjects, MissingSchemaError, setRecordingProject } from "../services/projects.js";
+import { projects } from "./projects.js";
 
 // Every route added to this router requires a logged-in user.
 export const api = Router();
@@ -49,6 +52,7 @@ api.get("/me", (_req, res) => {
 api.use(requireAllowedEmail);
 
 api.use("/connections", connections);
+api.use("/projects", projects);
 api.use("/recordings/:id/media", mediaLimit, media);
 
 const PAGE_SIZE = 24;
@@ -67,6 +71,9 @@ const LIST_COLUMNS = [
   "has_transcript",
   "has_summary",
   "content_synced_at",
+  "project_id",
+  "project_status",
+  "client_ids",
 ].join(",");
 
 // Postgres / PostgREST codes for "that column or table does not exist":
@@ -90,6 +97,11 @@ const listQuery = z.object({
   // incomplete: fetched, but Fathom had no transcript or no summary.
   status: emptyOr(z.enum(["complete", "pending", "incomplete"])),
   sort: z.enum(["newest", "oldest", "title"]).default("newest"),
+  // Project id, or the recordings without one: "unassigned" (nothing matched)
+  // and "review" (two projects matched equally).
+  project: emptyOr(z.union([z.uuid(), z.enum(["unassigned", "review"])])),
+  // Client id: recordings where this client was found.
+  client: emptyOr(z.uuid()),
 });
 
 // Start of a calendar day in the visitor's timezone, as a UTC instant.
@@ -106,7 +118,7 @@ api.get("/recordings", async (req, res) => {
     res.status(400).json({ error: "Invalid request" });
     return;
   }
-  const { q, page, account, from, to, tz, status, sort } = parsed.data;
+  const { q, page, account, from, to, tz, status, sort, project, client } = parsed.data;
 
   // The same accounts as the Fathom accounts page: connected ones only.
   const { data: accounts, error: accountsError } = await loadConnections().then(
@@ -119,6 +131,16 @@ api.get("/recordings", async (req, res) => {
       return;
     }
     throw accountsError;
+  }
+
+  // The projects with their clients, for the Project and Client drop-downs.
+  const projectList = await loadProjects().catch((err: unknown) => {
+    if (err instanceof MissingSchemaError) return null;
+    throw err;
+  });
+  if (!projectList) {
+    res.status(503).json({ error: "migration_required" });
+    return;
   }
 
   const selected = account ? accounts.find((c) => c.id === account) : undefined;
@@ -140,6 +162,10 @@ api.get("/recordings", async (req, res) => {
   if (q) query = query.ilike("title", `%${escapeLike(q)}%`);
   if (from) query = query.gte("recording_start_time", dayStart(from, tz));
   if (to) query = query.lt("recording_start_time", dayStart(to, tz, 1));
+
+  if (project === "unassigned" || project === "review") query = query.eq("project_status", project);
+  else if (project) query = query.eq("project_id", project);
+  if (client) query = query.contains("client_ids", [client]);
 
   if (status === "complete") query = query.eq("has_transcript", true).eq("has_summary", true);
   if (status === "pending") query = query.is("content_synced_at", null);
@@ -176,6 +202,7 @@ api.get("/recordings", async (req, res) => {
     page,
     pageSize: PAGE_SIZE,
     accounts: accounts.map(toPublic),
+    projects: projectList,
   });
 });
 
@@ -249,7 +276,19 @@ api.get("/recordings/:id", async (req, res) => {
   res.json({ ...withDisplayTitle(data, own), neighbors: await neighbors(data.recording_start_time, own) });
 });
 
-type Neighbor = { recording_id: number; title: string | null; display_title: string | null } | null;
+// Chooses a recording's project by hand. project_id null hands it back to
+// automatic matching.
+const projectChoice = z.object({ project_id: z.uuid().nullable() });
+
+api.put("/recordings/:id/project", validateBody(projectChoice), async (req, res) => {
+  const id = z.coerce.number().int().positive().safeParse(req.params.id);
+  const outcome = id.success ? await setRecordingProject(id.data, req.body.project_id) : "no_recording";
+  if (outcome === "no_recording") res.status(404).json({ error: "Not found" });
+  else if (outcome === "no_project") res.status(400).json({ error: "Invalid request" });
+  else res.status(204).end();
+});
+
+type Neighbor ={ recording_id: number; title: string | null; display_title: string | null } | null;
 
 // The recordings just after and just before this one in time, for the
 // "newer" and "older" buttons.
