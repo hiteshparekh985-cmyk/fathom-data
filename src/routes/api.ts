@@ -3,7 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { requireAllowedEmail, requireAuth } from "../middleware/auth.js";
 import { supabase } from "../lib/supabase.js";
-import { loadConnections, toPublic } from "../services/connections.js";
+import { isConfigured, loadConnections, toPublic } from "../services/connections.js";
 import { arrivalsSince, getSyncState, prioritize, startSync } from "../services/sync.js";
 import { ownNames, withDisplayTitle } from "../services/titles.js";
 import { connections } from "./connections.js";
@@ -108,8 +108,9 @@ api.get("/recordings", async (req, res) => {
   }
   const { q, page, account, from, to, tz, status, sort } = parsed.data;
 
+  // The same accounts as the Fathom accounts page: connected ones only.
   const { data: accounts, error: accountsError } = await loadConnections().then(
-    (data) => ({ data, error: null }),
+    (data) => ({ data: data.filter(isConfigured), error: null }),
     (error: Error) => ({ data: null, error }),
   );
   if (!accounts) {
