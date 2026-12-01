@@ -1,8 +1,10 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Alert from "@mui/material/Alert";
+import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -10,6 +12,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
 import InputAdornment from "@mui/material/InputAdornment";
 import Paper from "@mui/material/Paper";
@@ -26,22 +29,34 @@ import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import SearchIcon from "@mui/icons-material/Search";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
 import { deleteProject, importProjects, saveProject } from "@/app/actions/projects";
+import { hueOf, initialsOf } from "@/lib/people";
 import { PersonAvatar } from "./person-avatar";
 
-// One list row: project | clients | actions. On narrow screens the clients
-// move under the project.
-const ROW = {
+// Projects are shown as cards, laid out like the cards of the Fathom accounts page.
+const GRID = {
   display: "grid",
-  gridTemplateColumns: { xs: "1fr auto", md: "minmax(240px, 1fr) 2fr 84px" },
-  gridTemplateAreas: { xs: '"project actions" "clients clients"', md: "none" },
-  "& > :nth-of-type(1)": { gridArea: { xs: "project", md: "auto" } },
-  "& > :nth-of-type(2)": { gridArea: { xs: "clients", md: "auto" } },
-  "& > :nth-of-type(3)": { gridArea: { xs: "actions", md: "auto" } },
-  columnGap: 3,
-  rowGap: 1.25,
-  alignItems: "center",
-  px: 2.5,
+  gap: 2.5,
+  gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(3, 1fr)", xl: "repeat(4, 1fr)" },
 };
+// A client on a card: an outlined pill with the person's picture, big enough to read.
+const CLIENT_CHIP = {
+  position: "relative", // above the card's stretched link, so the pill takes its own clicks
+  maxWidth: "100%",
+  height: 34,
+  fontSize: 15,
+  fontWeight: 500,
+  "&& .MuiChip-avatar": { width: 24, height: 24, marginLeft: "4px", marginRight: "-2px", color: "#fff", fontSize: 9.6 },
+  "& .MuiChip-label": { px: 1.25 },
+};
+// The recordings page with this project chosen in its filters, and the client
+// too: the given one, or the project's only one.
+function recordingsOf(project, client = project.clients.length === 1 ? project.clients[0] : null) {
+  const query = new URLSearchParams({ project: project.id });
+  if (client) query.set("client", client.id);
+  return `/dashboard?${query}`;
+}
+// Initials from the words of a name only: "Edimi (eDIMI)" gives "EE", not "E(".
+const projectInitials = (name) => initialsOf(name.replace(/[^\p{L}\p{N}]+/gu, " ").trim() || name);
 const FIELD_LABEL = { display: "block", fontWeight: 600, fontSize: 14, mb: 0.75 };
 const plural = (count, word) => `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
 
@@ -123,7 +138,7 @@ export function ProjectManager({ projects }) {
   };
 
   return (
-    <Box sx={{ maxWidth: 1120, mx: "auto" }}>
+    <Box>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", mb: 3 }}>
         <Box>
           <Typography variant="h4" component="h1">
@@ -156,8 +171,8 @@ export function ProjectManager({ projects }) {
           </Typography>
         </Paper>
       ) : (
-        <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: "hidden" }}>
-          <Stack direction="row" spacing={2} sx={{ p: 2, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", rowGap: 1 }}>
+        <>
+          <Stack direction="row" spacing={2} sx={{ mb: 2.5, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", rowGap: 1 }}>
             <TextField
               size="small"
               placeholder="Search projects or clients"
@@ -165,6 +180,7 @@ export function ProjectManager({ projects }) {
               onChange={(e) => setSearch(e.target.value)}
               sx={{ width: { xs: "100%", sm: 340 } }}
               slotProps={{
+                htmlInput: { "aria-label": "Search projects or clients" },
                 input: {
                   startAdornment: (
                     <InputAdornment position="start">
@@ -179,103 +195,116 @@ export function ProjectManager({ projects }) {
               {plural(clientCount, "client")}
             </Typography>
           </Stack>
-          <Box sx={{ ...ROW, py: 1, bgcolor: "rgba(118, 118, 128, 0.08)", borderTop: "1px solid", borderColor: "divider" }}>
-            {["Project", "Clients", ""].map((label) => (
-              <Typography key={label} sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary", textTransform: "uppercase", letterSpacing: 0.5 }}>
-                {label}
-              </Typography>
-            ))}
-          </Box>
-          {shown.map((project) => (
-            <Box
-              key={project.id}
-              sx={{
-                ...ROW,
-                py: 1.75,
-                borderTop: "1px solid",
-                borderColor: "divider",
-                transition: "background-color 140ms",
-                "&:hover": { bgcolor: "rgba(118, 118, 128, 0.07)" },
-                "& .row-actions": { opacity: 0, transition: "opacity 140ms" },
-                "&:hover .row-actions, &:focus-within .row-actions": { opacity: 1 },
-                "@media (hover: none)": { "& .row-actions": { opacity: 1 } },
-              }}
-            >
-              <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", minWidth: 0 }}>
+
+          <Box sx={GRID}>
+            {shown.map((project) => (
+              <Paper key={project.id} variant="outlined" sx={{ borderRadius: 1.5, display: "flex", flexDirection: "column", minWidth: 0 }}>
+                {/* The whole upper part opens the project's recordings: the link on
+                    the name is stretched over it. A client's pill, drawn above
+                    that, opens the recordings of that client only. */}
                 <Box
-                  aria-hidden
                   sx={{
-                    width: 38,
-                    height: 38,
-                    flexShrink: 0,
-                    borderRadius: 1.25,
-                    display: "grid",
-                    placeItems: "center",
-                    fontWeight: 700,
-                    fontSize: 15,
-                    color: "primary.main",
-                    bgcolor: "rgba(var(--mui-palette-primary-mainChannel) / 0.14)",
+                    p: 2.5,
+                    flexGrow: 1,
+                    position: "relative",
+                    borderRadius: "inherit",
+                    borderBottomLeftRadius: 0,
+                    borderBottomRightRadius: 0,
+                    transition: "background-color 140ms",
+                    "&:hover": { bgcolor: "rgba(118, 118, 128, 0.06)" },
                   }}
                 >
-                  {project.name.trim().charAt(0).toUpperCase()}
-                </Box>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography noWrap title={project.name} sx={{ fontWeight: 600, fontSize: 15 }}>
-                    {project.name}
-                  </Typography>
-                  <Typography color="textSecondary" sx={{ fontSize: 12.5 }}>
-                    {plural(project.recordings ?? 0, "recording")}
-                  </Typography>
-                </Box>
-              </Stack>
-
-              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, minWidth: 0 }}>
-                {project.clients.length === 0 ? (
-                  <Typography color="textSecondary" sx={{ fontSize: 14, fontStyle: "italic" }}>
-                    No clients yet
-                  </Typography>
-                ) : (
-                  project.clients.map((client) => (
-                    <Tooltip key={client.id} title={client.aliases.length > 0 ? `Also: ${client.aliases.join(", ")}` : ""}>
-                      <Chip
-                        avatar={<PersonAvatar name={client.name} size={22} />}
-                        label={client.aliases.length > 0 ? `${client.name} +${client.aliases.length}` : client.name}
-                        sx={{ fontSize: 13.5, fontWeight: 500, bgcolor: "rgba(118, 118, 128, 0.14)", border: "none" }}
-                      />
-                    </Tooltip>
-                  ))
-                )}
-              </Box>
-
-              <Stack direction="row" spacing={0.5} className="row-actions" sx={{ justifyContent: "flex-end" }}>
-                <Tooltip title="Edit">
-                  <span>
-                    <IconButton
-                      size="small"
-                      disabled={pending}
-                      aria-label={`Edit ${project.name}`}
-                      onClick={() => setEditing({ id: project.id, name: project.name, clients: toRows(project.clients) })}
+                  <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+                    <Avatar
+                      aria-hidden="true"
+                      sx={{ width: 44, height: 44, fontSize: 15, fontWeight: 700, color: "#fff", bgcolor: `hsl(${hueOf(project.name)} 42% 40%)` }}
                     >
-                      <EditOutlinedIcon fontSize="small" />
-                    </IconButton>
-                  </span>
-                </Tooltip>
-                <Tooltip title="Delete">
-                  <span>
-                    <IconButton size="small" color="error" disabled={pending} aria-label={`Delete ${project.name}`} onClick={() => setRemoving(project)}>
-                      <DeleteOutlineIcon fontSize="small" />
-                    </IconButton>
-                  </span>
-                </Tooltip>
-              </Stack>
-            </Box>
-          ))}
+                      {projectInitials(project.name)}
+                    </Avatar>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography
+                        noWrap
+                        title={project.name}
+                        component={Link}
+                        href={recordingsOf(project)}
+                        aria-label={`Recordings of ${project.name}`}
+                        sx={{
+                          display: "block",
+                          fontWeight: 600,
+                          color: "inherit",
+                          textDecoration: "none",
+                          "&::after": { content: '""', position: "absolute", inset: 0, borderRadius: "inherit" },
+                          "&:focus-visible": { outline: "none" },
+                          "&:focus-visible::after": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: -2 },
+                        }}
+                      >
+                        {project.name}
+                      </Typography>
+                      <Typography noWrap color="textSecondary" sx={{ fontSize: 14 }}>
+                        {plural(project.clients.length, "client")}
+                      </Typography>
+                    </Box>
+                  </Stack>
+
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", mt: 2 }}>
+                    {project.clients.length === 0 ? (
+                      <Typography color="textSecondary" sx={{ fontSize: 13.5, fontStyle: "italic", lineHeight: "32px" }}>
+                        No clients yet
+                      </Typography>
+                    ) : (
+                      project.clients.map((client) => (
+                        <Tooltip key={client.id} title={client.aliases.length > 0 ? `Also: ${client.aliases.join(", ")}` : ""}>
+                          <Chip
+                            variant="outlined"
+                            component={Link}
+                            href={recordingsOf(project, client)}
+                            clickable
+                            aria-label={`Recordings of ${client.name} in ${project.name}`}
+                            avatar={<PersonAvatar name={client.name} size={24} />}
+                            label={client.aliases.length > 0 ? `${client.name} +${client.aliases.length}` : client.name}
+                            sx={CLIENT_CHIP}
+                          />
+                        </Tooltip>
+                      ))
+                    )}
+                  </Stack>
+
+                  <Box sx={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 2, rowGap: 0.5, mt: 2, fontSize: 13 }}>
+                    <Typography color="textSecondary" sx={{ fontSize: 13 }}>
+                      Recordings
+                    </Typography>
+                    <Typography sx={{ fontSize: 13, fontWeight: 600, textAlign: "right" }}>
+                      {(project.recordings ?? 0).toLocaleString("en")}
+                    </Typography>
+                  </Box>
+                </Box>
+
+                <Divider />
+                <Box sx={{ px: 2.5, py: 1.5, minHeight: 60, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
+                  <Button
+                    size="small"
+                    color="inherit"
+                    startIcon={<EditOutlinedIcon />}
+                    disabled={pending}
+                    aria-label={`Edit ${project.name}`}
+                    onClick={() => setEditing({ id: project.id, name: project.name, clients: toRows(project.clients) })}
+                    sx={{ color: "text.secondary", ml: -0.75 }}
+                  >
+                    Edit
+                  </Button>
+                  <Button color="error" variant="outlined" size="small" disabled={pending} aria-label={`Delete ${project.name}`} onClick={() => setRemoving(project)}>
+                    Delete
+                  </Button>
+                </Box>
+              </Paper>
+            ))}
+          </Box>
           {shown.length === 0 && (
-            <Typography color="textSecondary" sx={{ py: 6, textAlign: "center", borderTop: "1px solid", borderColor: "divider" }}>
+            <Typography color="textSecondary" sx={{ py: 6, textAlign: "center" }}>
               No project or client matches &quot;{search}&quot;.
             </Typography>
           )}
-        </Paper>
+        </>
       )}
 
       {/* A click outside does not close the form (typed text would be lost, and
