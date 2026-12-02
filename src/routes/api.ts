@@ -1,7 +1,9 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import { requireAllowedEmail, requireAuth } from "../middleware/auth.js";
+import { isAdmin, requireAdmin, requireAllowedEmail, requireAuth } from "../middleware/auth.js";
+import { canSee, mayOpenRecording, scopeOf, visible, type Scope } from "../services/access.js";
+import { memberCandidates } from "../services/members.js";
 import { supabase } from "../lib/supabase.js";
 import { isConfigured, loadConnections, toPublic } from "../services/connections.js";
 import { arrivalsSince, getSyncState, prioritize, startSync } from "../services/sync.js";
@@ -46,7 +48,7 @@ const mediaLimit = rateLimit({
 
 api.get("/me", (_req, res) => {
   const { id, email } = res.locals.user;
-  res.json({ id, email });
+  res.json({ id, email, admin: isAdmin(res.locals.user) });
 });
 
 // The frontend reports logins, logouts, signups and password changes here,
@@ -70,9 +72,22 @@ api.post("/activity/auth", authEventLimit, validateBody(authEvent), (req, res) =
 // Everything below also requires the user's email to be in ALLOWED_EMAILS.
 api.use(requireAllowedEmail);
 
-api.use("/connections", connections);
+// The video and cover image of a recording follow the same rule as the
+// recording itself. 404, not 403, so nobody can tell which ids exist.
+const recordingAccess: RequestHandler = async (req, res, next) => {
+  const id = z.coerce.number().int().positive().safeParse(req.params.id);
+  if (!id.success || !(await mayOpenRecording(res.locals.user, id.data))) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  next();
+};
+
+// Fathom accounts affect every client's data: admins only. (Invite links
+// still work: they use routes/public.ts, not these.)
+api.use("/connections", requireAdmin, connections);
 api.use("/projects", projects);
-api.use("/recordings/:id/media", mediaLimit, media);
+api.use("/recordings/:id/media", mediaLimit, recordingAccess, media);
 
 const PAGE_SIZE = 24;
 const LIST_COLUMNS = [
@@ -138,6 +153,7 @@ api.get("/recordings", async (req, res) => {
     return;
   }
   const { q, page, account, from, to, tz, status, sort, project, client } = parsed.data;
+  const scope = await scopeOf(res.locals.user);
 
   // The same accounts as the Fathom accounts page: connected ones only.
   const { data: accounts, error: accountsError } = await loadConnections().then(
@@ -170,6 +186,9 @@ api.get("/recordings", async (req, res) => {
 
   // All filtering, sorting and paging happens in the database.
   let query = supabase.from("recordings").select(LIST_COLUMNS, { count: "exact" });
+  // Applied first and always: every other filter, the search and the total
+  // count then only ever see recordings this user may see.
+  if (!scope.all) query = query.in("project_id", visible(scope));
 
   if (selected) {
     // An account's recordings are the ones it recorded (Fathom's recorded_by).
@@ -221,7 +240,8 @@ api.get("/recordings", async (req, res) => {
     page,
     pageSize: PAGE_SIZE,
     accounts: accounts.map(toPublic),
-    projects: projectList,
+    // Project and client names are confidential too: only the user's own.
+    projects: projectList.filter((p) => canSee(scope, p.id)),
   });
 });
 
@@ -234,7 +254,23 @@ const MAX_ANNOUNCED_TITLES = 5;
 api.get("/recordings/new", async (req, res) => {
   const since = z.coerce.number().int().min(0).safeParse(req.query.since);
   const now = Date.now();
-  const fresh = since.success ? arrivalsSince(since.data) : [];
+  let fresh = since.success ? arrivalsSince(since.data) : [];
+
+  // Announce only recordings this user may open. A brand-new recording has
+  // no project until matching runs (a few seconds after sync), so
+  // non-admins hear about it on a later poll, once it is matched.
+  const scope = await scopeOf(res.locals.user);
+  if (!scope.all && fresh.length > 0) {
+    const { data, error } = await supabase
+      .from("recordings")
+      .select("recording_id")
+      .in("recording_id", fresh.map((arrival) => arrival.recordingId))
+      .in("project_id", visible(scope));
+    if (error) throw new Error(`Checking new recordings failed: ${error.message}`);
+    const mine = new Set((data ?? []).map((row) => row.recording_id));
+    fresh = fresh.filter((arrival) => mine.has(arrival.recordingId));
+  }
+
   if (fresh.length === 0) {
     res.json({ now, total: 0, groups: [] });
     return;
@@ -284,7 +320,10 @@ api.get("/recordings/:id", async (req, res) => {
     .eq("recording_id", id.data)
     .maybeSingle();
   if (error) throw new Error(`Loading recording failed: ${error.message}`);
-  if (!data) {
+  const scope = await scopeOf(res.locals.user);
+  // Someone else's recording answers exactly like a missing one, so guessing
+  // ids reveals nothing.
+  if (!data || !canSee(scope, data.project_id)) {
     res.status(404).json({ error: "Not found" });
     return;
   }
@@ -292,14 +331,15 @@ api.get("/recordings/:id", async (req, res) => {
   // been fetched yet: fetch this one before the rest of the queue.
   if (data.content_synced_at === null && data.connection_id) prioritize(data.recording_id);
   const own = ownNames(await loadConnections());
-  res.json({ ...withDisplayTitle(data, own), neighbors: await neighbors(data.recording_start_time, own) });
+  res.json({ ...withDisplayTitle(data, own), neighbors: await neighbors(data.recording_start_time, own, scope) });
 });
 
 // Chooses a recording's project by hand. project_id null hands it back to
-// automatic matching.
+// automatic matching. Admins only: moving a recording into another project
+// would show it to that project's members.
 const projectChoice = z.object({ project_id: z.uuid().nullable() });
 
-api.put("/recordings/:id/project", validateBody(projectChoice), async (req, res) => {
+api.put("/recordings/:id/project", requireAdmin, validateBody(projectChoice), async (req, res) => {
   const id = z.coerce.number().int().positive().safeParse(req.params.id);
   const outcome = id.success ? await setRecordingProject(id.data, req.body.project_id) : "no_recording";
   if (outcome === "no_recording") res.status(404).json({ error: "Not found" });
@@ -331,11 +371,13 @@ async function logProjectChoice(user: { id: string; email?: string }, recordingI
 type Neighbor ={ recording_id: number; title: string | null; display_title: string | null } | null;
 
 // The recordings just after and just before this one in time, for the
-// "newer" and "older" buttons.
-async function neighbors(startTime: string | null, own: string[]): Promise<{ newer: Neighbor; older: Neighbor }> {
+// "newer" and "older" buttons. Only among the ones this user may see, or the
+// buttons would leak other clients' titles.
+async function neighbors(startTime: string | null, own: string[], scope: Scope): Promise<{ newer: Neighbor; older: Neighbor }> {
   if (!startTime) return { newer: null, older: null };
   const next = async (newer: boolean): Promise<Neighbor> => {
-    const base = supabase.from("recordings").select("recording_id,title,recorded_by_name,speakers");
+    let base = supabase.from("recordings").select("recording_id,title,recorded_by_name,speakers");
+    if (!scope.all) base = base.in("project_id", visible(scope));
     const { data, error } = await (newer ? base.gt("recording_start_time", startTime) : base.lt("recording_start_time", startTime))
       .order("recording_start_time", { ascending: newer })
       .limit(1)
@@ -353,7 +395,14 @@ api.get("/sync", (_req, res) => {
   res.json(getSyncState());
 });
 
-api.post("/sync", (_req, res) => {
+// People an admin can add to projects (the Members dialog). Admins only:
+// it lists every signed-up user's email.
+api.get("/users", requireAdmin, async (_req, res) => {
+  res.json({ items: await memberCandidates() });
+});
+
+// Starting a sync pulls every account's recordings: admins only.
+api.post("/sync", requireAdmin, (_req, res) => {
   logActivity(res.locals.user, "sync.started");
   res.status(202).json(startSync());
 });
@@ -369,8 +418,9 @@ const activityQuery = z.object({
   to: optional(z.iso.datetime()),
 });
 
-// The activity log, newest first.
-api.get("/activity", async (req, res) => {
+// The activity log, newest first. Admins only: it names recordings, projects
+// and clients of every customer. Admins see all of it.
+api.get("/activity", requireAdmin, async (req, res) => {
   const parsed = activityQuery.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request" });
