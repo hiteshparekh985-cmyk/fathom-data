@@ -20,8 +20,11 @@ export default function ProjectsPage() {
 
 async function Projects() {
   let data;
+  let users = [];
   try {
     data = await api("/api/projects");
+    // The people for the Members dialog; only admins may load (and need) them.
+    if (data.canEdit) users = (await api("/api/users")).items;
   } catch (error) {
     if (isApiError(error) && error.code === "migration_required") return <MigrationNotice />;
     if (isApiError(error) && error.status === 403) {
@@ -32,5 +35,13 @@ async function Projects() {
     }
     throw error;
   }
-  return <ProjectManager projects={data.items} />;
+  return (
+    <ProjectManager
+      projects={data.items}
+      canEdit={Boolean(data.canEdit)}
+      canRequest={Boolean(data.canRequest)}
+      requests={data.requests ?? []}
+      users={users}
+    />
+  );
 }

@@ -1,9 +1,10 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import NextLink from "next/link";
+import NextLink, { useLinkStatus } from "next/link";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
+import CircularProgress from "@mui/material/CircularProgress";
 import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
@@ -28,6 +29,31 @@ const GRID = {
   },
 };
 const MAX_TILES = 4;
+
+// Feedback on the clicked card while its recording page loads: the cover
+// dims and shows a spinner. It runs in the browser, so it appears at once
+// even when the server takes a moment. It fades in only after 100 ms, so a
+// fast navigation does not flash. Must sit inside the card's link.
+function PendingOverlay() {
+  const { pending } = useLinkStatus();
+  return (
+    <Box
+      aria-hidden="true"
+      sx={{
+        position: "absolute",
+        inset: 0,
+        display: "grid",
+        placeItems: "center",
+        bgcolor: "rgba(8, 13, 24, 0.6)",
+        pointerEvents: "none",
+        opacity: pending ? 1 : 0,
+        transition: pending ? "opacity 150ms 100ms" : "none",
+      }}
+    >
+      {pending && <CircularProgress size={34} thickness={4.5} sx={{ color: "#fff" }} />}
+    </Box>
+  );
+}
 
 // Card grid grouped by day ("Today", "Yesterday", ...), newest first.
 // Days depend on the visitor's timezone, so the groups are built in the
@@ -223,6 +249,8 @@ function RecordingCard({ recording, showDate, project }) {
               <PlayArrowRoundedIcon />
             </Box>
           </Box>
+
+          <PendingOverlay />
 
           {duration && (
             <Box

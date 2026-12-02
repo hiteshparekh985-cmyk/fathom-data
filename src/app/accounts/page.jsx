@@ -43,6 +43,9 @@ async function Accounts({ searchParams }) {
     data = await api("/api/connections");
   } catch (error) {
     if (isApiError(error) && error.code === "migration_required") return <MigrationNotice />;
+    if (isApiError(error) && error.code === "admin_only") {
+      return <Alert severity="warning">Only admins can view this page.</Alert>;
+    }
     if (isApiError(error) && error.status === 403) {
       return <Alert severity="warning">Your account does not have access to the Fathom accounts.</Alert>;
     }

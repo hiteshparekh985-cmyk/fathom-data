@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { useFormStatus } from "react-dom";
 import NextLink from "next/link";
 import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
+import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import Menu from "@mui/material/Menu";
@@ -78,14 +80,24 @@ export function UserMenu({ email }) {
           Change password
         </MenuItem>
         <form action={logout}>
-          <MenuItem component="button" type="submit" sx={{ width: "100%", fontSize: 14, borderRadius: 1, minHeight: 38 }}>
-            <ListItemIcon sx={{ minWidth: 32 }}>
-              <LogoutIcon sx={{ fontSize: 18 }} />
-            </ListItemIcon>
-            Log out
-          </MenuItem>
+          <LogoutItem />
         </form>
       </Menu>
     </>
+  );
+}
+
+// The log out button. Logging out takes a moment (the server ends the session,
+// then the login page loads), so while it runs the button shows a spinner and
+// "Logging out..." and can not be clicked twice. Must sit inside the form.
+function LogoutItem() {
+  const { pending } = useFormStatus();
+  return (
+    <MenuItem component="button" type="submit" disabled={pending} sx={{ width: "100%", fontSize: 14, borderRadius: 1, minHeight: 38 }}>
+      <ListItemIcon sx={{ minWidth: 32 }}>
+        {pending ? <CircularProgress size={16} thickness={5} /> : <LogoutIcon sx={{ fontSize: 18 }} />}
+      </ListItemIcon>
+      {pending ? "Logging out..." : "Log out"}
+    </MenuItem>
   );
 }

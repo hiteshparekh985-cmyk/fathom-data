@@ -14,6 +14,7 @@ import { RecordingFilters } from "@/components/recording-filters";
 import { RecordingList } from "@/components/recording-list";
 import { SyncButton } from "@/components/sync-button";
 import { api, isApiError, isNetworkError } from "@/lib/api";
+import { getCurrentUser } from "@/lib/auth";
 
 export const metadata = { title: "Recordings" };
 
@@ -62,6 +63,9 @@ function toQuery(filters) {
 
 async function Recordings({ searchParams }) {
   const filters = readFilters(await searchParams);
+  // Syncing and the Fathom accounts are admin-only (the backend enforces it);
+  // other users only see the recordings shared with them.
+  const { admin } = await getCurrentUser();
 
   let data;
   let sync;
@@ -94,11 +98,11 @@ async function Recordings({ searchParams }) {
             {!selected && data.accounts.length > 1 && ` from ${data.accounts.length} accounts`}
           </Typography>
         </Box>
-        <SyncButton initialStatus={sync} />
+        {admin && <SyncButton initialStatus={sync} />}
       </Stack>
 
       <NewMeetingsAlert />
-      <AttentionNotice accounts={data.accounts} />
+      {admin && <AttentionNotice accounts={data.accounts} />}
 
       <RecordingFilters accounts={data.accounts} projects={data.projects} values={filters} />
 
@@ -107,16 +111,18 @@ async function Recordings({ searchParams }) {
       ) : (
         <Paper variant="outlined" sx={{ px: 3, py: 8, textAlign: "center", borderRadius: 1.5 }}>
           <Typography sx={{ fontWeight: 600, mb: 0.5 }}>
-            {filtered ? "No recordings match these filters" : "No recordings yet"}
+            {filtered ? "No recordings match these filters" : admin ? "No recordings yet" : "No recordings shared with you yet"}
           </Typography>
-          <Typography color="textSecondary" sx={{ mb: filtered || data.accounts.length > 0 ? 0 : 2 }}>
+          <Typography color="textSecondary" sx={{ mb: filtered || !admin || data.accounts.length > 0 ? 0 : 2 }}>
             {filtered
               ? "Change or clear the filters to see more."
-              : data.accounts.length > 0
-                ? "Click “Sync from Fathom” to bring in your meetings."
-                : "Connect a Fathom account to bring in its meetings."}
+              : !admin
+                ? "Ask an admin to add you to a project."
+                : data.accounts.length > 0
+                  ? "Click “Sync from Fathom” to bring in your meetings."
+                  : "Connect a Fathom account to bring in its meetings."}
           </Typography>
-          {!filtered && data.accounts.length === 0 && (
+          {admin && !filtered && data.accounts.length === 0 && (
             <LinkButton href="/accounts" variant="contained">
               Connect Fathom Account
             </LinkButton>
@@ -166,7 +172,7 @@ function Problem({ error }) {
   if (error?.status === 403) {
     return (
       <Alert severity="warning">
-        Your account does not have access to the recordings. Ask the administrator to add your email.
+        Your account does not have access to the recordings. Ask an admin to add you to a project.
       </Alert>
     );
   }

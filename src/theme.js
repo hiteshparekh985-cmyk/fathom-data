@@ -154,7 +154,26 @@ export const theme = createTheme({
           borderRadius: 12,
           backgroundColor: theme.vars.palette.background.paper,
           "& .MuiOutlinedInput-notchedOutline": { borderColor: theme.vars.palette.divider },
+          // Chrome autofill: keep our own colours instead of its blue box.
+          "& input:-webkit-autofill": {
+            WebkitBoxShadow: `0 0 0 100px ${theme.vars.palette.background.paper} inset`,
+            WebkitTextFillColor: theme.vars.palette.text.primary,
+            caretColor: theme.vars.palette.text.primary,
+            borderRadius: "inherit",
+          },
         }),
+      },
+    },
+    // Chrome can fill saved logins before the page has finished loading, when
+    // MUI can't see it yet. Move the label out of the way with CSS alone.
+    MuiTextField: {
+      styleOverrides: {
+        root: {
+          "&:has(input:-webkit-autofill)": {
+            "& .MuiInputLabel-outlined": { transform: "translate(14px, -9px) scale(0.75)", maxWidth: "calc(133% - 32px)" },
+            "& .MuiOutlinedInput-notchedOutline legend": { maxWidth: "100%" },
+          },
+        },
       },
     },
     // Date fields (@mui/x-date-pickers) use their own input; keep it the same as the rest.

@@ -17,8 +17,8 @@ const NAVBAR_HEIGHT = 60;
 const NAV = [
   { key: "recordings", label: "Recordings", href: "/dashboard", icon: VideoLibraryOutlinedIcon },
   { key: "projects", label: "Projects", href: "/projects", icon: FolderOutlinedIcon },
-  { key: "accounts", label: "Fathom accounts", href: "/accounts", icon: ManageAccountsOutlinedIcon },
-  { key: "activity", label: "Activity", href: "/activity", icon: HistoryIcon },
+  { key: "accounts", label: "Fathom accounts", href: "/accounts", icon: ManageAccountsOutlinedIcon, adminOnly: true },
+  { key: "activity", label: "Activity", href: "/activity", icon: HistoryIcon, adminOnly: true },
 ];
 
 // Frame shared by every logged-in page: a navigation bar across the top and
@@ -53,9 +53,11 @@ export function AppShell({ children, active, maxWidth = "md" }) {
           aria-label="Main"
           sx={{ display: "flex", alignItems: "center", gap: 0.5, ml: { xs: 0.5, sm: 3 }, minWidth: 0 }}
         >
-          {NAV.map(({ key, label, href, icon: Icon }) => (
-            <NavItem key={key} href={href} label={label} icon={<Icon sx={{ fontSize: 19 }} />} selected={key === active} />
-          ))}
+          {/* Until the user is known, only the items everyone may use are
+              shown, so admin items never flash up for other users. */}
+          <Suspense fallback={<NavItems active={active} />}>
+            <NavItems active={active} withAdmin />
+          </Suspense>
         </Box>
 
         <Box sx={{ flexGrow: 1 }} />
@@ -70,6 +72,15 @@ export function AppShell({ children, active, maxWidth = "md" }) {
       </Container>
     </Box>
   );
+}
+
+// Admin-only items are left out for everyone else (the backend refuses those
+// pages to non-admins anyway; this just avoids showing dead links).
+async function NavItems({ active, withAdmin }) {
+  const admin = withAdmin ? (await getCurrentUser()).admin : false;
+  return NAV.filter((item) => !item.adminOnly || admin).map(({ key, label, href, icon: Icon }) => (
+    <NavItem key={key} href={href} label={label} icon={<Icon sx={{ fontSize: 19 }} />} selected={key === active} />
+  ));
 }
 
 async function UserBadge() {
