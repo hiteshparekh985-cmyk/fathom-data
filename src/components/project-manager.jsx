@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Alert from "@mui/material/Alert";
+import Autocomplete from "@mui/material/Autocomplete";
 import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -26,11 +27,13 @@ import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 import SearchIcon from "@mui/icons-material/Search";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
-import { deleteProject, importProjects, saveProject } from "@/app/actions/projects";
+import { deleteProject, importProjects, saveMembers, saveProject } from "@/app/actions/projects";
 import { hueOf, initialsOf } from "@/lib/people";
 import { PersonAvatar } from "./person-avatar";
+import { ProjectRequests } from "./project-requests";
 
 // Projects are shown as cards, laid out like the cards of the Fathom accounts page.
 const GRID = {
@@ -71,11 +74,19 @@ const toClients = (rows) =>
     .map((row) => ({ name: row.name.trim(), aliases: row.aliases.split(/[,;|]/).map((a) => a.trim()).filter(Boolean) }))
     .filter((client) => client.name);
 
-export function ProjectManager({ projects }) {
+// canEdit: only admins may add, edit, delete, import or set members (the
+// backend checks too). users: the people an admin can add as members
+// ({ id, email }); empty for everyone else. Adding someone also lets them
+// into the app.
+// canRequest: a manager. They may add projects and edit their own, but each
+// save only becomes a request an admin must approve. requests: the requests
+// waiting for this admin, or this manager's own (see ProjectRequests).
+export function ProjectManager({ projects, canEdit, canRequest = false, requests = [], users = [] }) {
   const router = useRouter();
   const fileInput = useRef(null);
   const [editing, setEditing] = useState(null); // { id, name, clients } ; id null = new
   const [removing, setRemoving] = useState(null);
+  const [membersOf, setMembersOf] = useState(null); // { project, userIds } while the Members dialog is open
   const [message, setMessage] = useState(null); // { severity, text }
   const [pending, startTransition] = useTransition();
   const [search, setSearch] = useState("");
@@ -104,9 +115,13 @@ export function ProjectManager({ projects }) {
   const save = () =>
     run(
       () => saveProject(editing.id, editing.name.trim(), toClients(editing.clients)),
-      () => {
+      ({ pending: waiting }) => {
         setEditing(null);
-        setMessage({ severity: "success", text: "Project saved. Recordings are being matched again." });
+        setMessage(
+          waiting
+            ? { severity: "info", text: "Sent to an admin for approval. Nothing changes until it is approved." }
+            : { severity: "success", text: "Project saved. Recordings are being matched again." },
+        );
       },
     );
 
@@ -116,6 +131,15 @@ export function ProjectManager({ projects }) {
       () => {
         setRemoving(null);
         setMessage({ severity: "success", text: "Project deleted. Its recordings are being matched again." });
+      },
+    );
+
+  const saveMemberList = () =>
+    run(
+      () => saveMembers(membersOf.project.id, membersOf.userIds),
+      () => {
+        setMembersOf(null);
+        setMessage({ severity: "success", text: `Members of ${membersOf.project.name} saved.` });
       },
     );
 
@@ -146,14 +170,21 @@ export function ProjectManager({ projects }) {
           </Typography>
           <Typography color="textSecondary">Recordings are matched to a project by its clients&apos; names.</Typography>
         </Box>
-        <Stack direction="row" spacing={1}>
-          <Button variant="outlined" startIcon={<UploadFileIcon />} disabled={pending} onClick={() => fileInput.current?.click()}>
-            Import .csv / .tsv
-          </Button>
-          <Button variant="contained" startIcon={<AddIcon />} disabled={pending} onClick={() => setEditing({ id: null, name: "", clients: [blankClient()] })}>
-            Add project
-          </Button>
-        </Stack>
+        {(canEdit || canRequest) && (
+          // Up to three buttons: wrap onto a second line on narrow screens.
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+            <ProjectRequests requests={requests} projects={projects} isAdmin={canEdit} disabled={pending} />
+            {/* Import can change any project by name, so it stays admin-only. */}
+            {canEdit && (
+              <Button variant="outlined" startIcon={<UploadFileIcon />} disabled={pending} onClick={() => fileInput.current?.click()}>
+                Import .csv / .tsv
+              </Button>
+            )}
+            <Button variant="contained" startIcon={<AddIcon />} disabled={pending} onClick={() => setEditing({ id: null, name: "", clients: [blankClient()] })}>
+              Add project
+            </Button>
+          </Stack>
+        )}
       </Stack>
       <input ref={fileInput} type="file" accept=".csv,.tsv,.txt" hidden onChange={upload} />
 
@@ -167,7 +198,11 @@ export function ProjectManager({ projects }) {
         <Paper variant="outlined" sx={{ px: 3, py: 8, textAlign: "center", borderRadius: 1.5 }}>
           <Typography sx={{ fontWeight: 600, mb: 0.5 }}>No projects yet</Typography>
           <Typography color="textSecondary">
-            Add one, or import a file with the columns Project, Client, Other spellings (separated by &quot;;&quot;).
+            {canEdit
+              ? <>Add one, or import a file with the columns Project, Client, Other spellings (separated by &quot;;&quot;).</>
+              : canRequest
+                ? "Add one; an admin approves it before it is used."
+                : "Ask an admin to add one."}
           </Typography>
         </Paper>
       ) : (
@@ -243,6 +278,9 @@ export function ProjectManager({ projects }) {
                       <Typography noWrap color="textSecondary" sx={{ fontSize: 14 }}>
                         {plural(project.clients.length, "client")}
                       </Typography>
+                      {requests.some((request) => request.project_id === project.id && request.status === "pending") && (
+                        <Chip size="small" color="warning" variant="outlined" label="Change waiting for approval" sx={{ mt: 0.75 }} />
+                      )}
                     </Box>
                   </Stack>
 
@@ -279,23 +317,43 @@ export function ProjectManager({ projects }) {
                   </Box>
                 </Box>
 
+                {/* Managers get Edit only (as a request); Members and Delete stay admin-only. */}
+                {(canEdit || canRequest) && (<>
                 <Divider />
                 <Box sx={{ px: 2.5, py: 1.5, minHeight: 60, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-                  <Button
-                    size="small"
-                    color="inherit"
-                    startIcon={<EditOutlinedIcon />}
-                    disabled={pending}
-                    aria-label={`Edit ${project.name}`}
-                    onClick={() => setEditing({ id: project.id, name: project.name, clients: toRows(project.clients) })}
-                    sx={{ color: "text.secondary", ml: -0.75 }}
-                  >
-                    Edit
-                  </Button>
-                  <Button color="error" variant="outlined" size="small" disabled={pending} aria-label={`Delete ${project.name}`} onClick={() => setRemoving(project)}>
-                    Delete
-                  </Button>
+                  <Box sx={{ display: "flex", gap: 0.5, ml: -0.75 }}>
+                    <Button
+                      size="small"
+                      color="inherit"
+                      startIcon={<EditOutlinedIcon />}
+                      disabled={pending}
+                      aria-label={`Edit ${project.name}`}
+                      onClick={() => setEditing({ id: project.id, name: project.name, clients: toRows(project.clients) })}
+                      sx={{ color: "text.secondary" }}
+                    >
+                      Edit
+                    </Button>
+                    {canEdit && (
+                      <Button
+                        size="small"
+                        color="inherit"
+                        startIcon={<GroupOutlinedIcon />}
+                        disabled={pending}
+                        aria-label={`Members of ${project.name}`}
+                        onClick={() => setMembersOf({ project, userIds: project.members ?? [] })}
+                        sx={{ color: "text.secondary" }}
+                      >
+                        Members ({project.members?.length ?? 0})
+                      </Button>
+                    )}
+                  </Box>
+                  {canEdit && (
+                    <Button color="error" variant="outlined" size="small" disabled={pending} aria-label={`Delete ${project.name}`} onClick={() => setRemoving(project)}>
+                      Delete
+                    </Button>
+                  )}
                 </Box>
+                </>)}
               </Paper>
             ))}
           </Box>
@@ -336,6 +394,7 @@ export function ProjectManager({ projects }) {
             </Typography>
             <Typography color="textSecondary" sx={{ fontSize: 13.5 }}>
               Recordings where these clients speak or are invited go to this project.
+              {!canEdit && " An admin approves your changes before they are used."}
             </Typography>
           </Box>
           <IconButton aria-label="Close" onClick={() => setEditing(null)} disabled={pending} sx={{ alignSelf: "flex-start" }}>
@@ -421,7 +480,70 @@ export function ProjectManager({ projects }) {
             Cancel
           </Button>
           <Button variant="contained" onClick={save} disabled={pending || !editing?.name.trim()} sx={{ minWidth: 120 }}>
-            {pending ? "Saving..." : editing?.id ? "Save changes" : "Create project"}
+            {pending ? "Saving..." : !canEdit ? "Send for approval" : editing?.id ? "Save changes" : "Create project"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Who may see this project's recordings. Admins see everything anyway,
+          so only non-admin users are offered. */}
+      <Dialog
+        open={Boolean(membersOf)}
+        onClose={(_event, reason) => reason !== "backdropClick" && !pending && setMembersOf(null)}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle component="div" sx={{ display: "flex", alignItems: "center", gap: 1.5, pr: 1.5 }}>
+          <Box
+            aria-hidden
+            sx={{
+              width: 40,
+              height: 40,
+              borderRadius: 1.5,
+              display: "grid",
+              placeItems: "center",
+              color: "primary.main",
+              bgcolor: "rgba(var(--mui-palette-primary-mainChannel) / 0.14)",
+            }}
+          >
+            <GroupOutlinedIcon fontSize="small" />
+          </Box>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography component="h2" noWrap sx={{ fontWeight: 600, fontSize: 18 }}>
+              Members of {membersOf?.project.name}
+            </Typography>
+            <Typography color="textSecondary" sx={{ fontSize: 13.5 }}>
+              Members can log in and see this project&apos;s recordings, transcripts and videos. Admins always see everything.
+            </Typography>
+          </Box>
+          <IconButton aria-label="Close" onClick={() => setMembersOf(null)} disabled={pending} sx={{ alignSelf: "flex-start" }}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+
+        <DialogContent dividers sx={{ py: 3 }}>
+          <Autocomplete
+            multiple
+            options={users}
+            // Members who are no longer offered (e.g. made admin since) are
+            // dropped from the list and removed on save.
+            value={users.filter((user) => membersOf?.userIds.includes(user.id))}
+            onChange={(_event, picked) => setMembersOf({ ...membersOf, userIds: picked.map((user) => user.id) })}
+            getOptionLabel={(user) => user.email}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
+            filterSelectedOptions
+            disabled={pending}
+            noOptionsText={users.length === 0 ? "No one has signed up yet" : "No matching people"}
+            renderInput={(params) => <TextField {...params} label="People" placeholder="Type an email" autoFocus />}
+          />
+        </DialogContent>
+
+        <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>
+          <Button color="inherit" onClick={() => setMembersOf(null)} disabled={pending}>
+            Cancel
+          </Button>
+          <Button variant="contained" onClick={saveMemberList} disabled={pending} sx={{ minWidth: 120 }}>
+            {pending ? "Saving..." : "Save members"}
           </Button>
         </DialogActions>
       </Dialog>

@@ -6,7 +6,6 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import Paper from "@mui/material/Paper";
-import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
@@ -22,8 +21,10 @@ import { PersonAvatar } from "@/components/person-avatar";
 import { PlaybackProvider } from "@/components/playback";
 import { ProjectPicker } from "@/components/project-picker";
 import { RecordingPlayer } from "@/components/recording-player";
+import { RecordingSkeleton } from "@/components/recording-skeleton";
 import { TranscriptView } from "@/components/transcript-view";
 import { api, isApiError, isNetworkError } from "@/lib/api";
+import { getCurrentUser } from "@/lib/auth";
 import { formatDuration } from "@/lib/format";
 
 export const metadata = { title: "Recording" };
@@ -55,6 +56,9 @@ function clientNames(projects, ids = []) {
 async function Recording({ params }) {
   const { id } = await params;
   if (!/^\d{1,18}$/.test(id)) notFound();
+  // Only admins may move a recording to another project (the backend
+  // enforces it); everyone else just sees the project's name.
+  const { admin } = await getCurrentUser();
 
   let recording;
   let projects;
@@ -169,7 +173,10 @@ async function Recording({ params }) {
                 )}
               </Detail>
             )}
-            {projects && recording.project_status && (
+            {!admin && projects && recording.project_id && (
+              <Detail label="Project">{projects.find((p) => p.id === recording.project_id)?.name ?? "—"}</Detail>
+            )}
+            {admin && projects && recording.project_status && (
               <Detail label="Project">
                 <ProjectPicker
                   recordingId={recording.recording_id}
@@ -383,15 +390,3 @@ function Empty({ children }) {
   );
 }
 
-function RecordingSkeleton() {
-  return (
-    <>
-      <Skeleton variant="text" width="55%" height={44} />
-      <Skeleton variant="text" width={220} sx={{ mb: 3.5 }} />
-      <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1fr) 320px" } }}>
-        <Skeleton variant="rounded" height={480} sx={{ borderRadius: 1.5 }} />
-        <Skeleton variant="rounded" height={260} sx={{ borderRadius: 1.5 }} />
-      </Box>
-    </>
-  );
-}

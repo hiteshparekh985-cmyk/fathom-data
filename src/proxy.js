@@ -37,8 +37,14 @@ export async function proxy(request) {
   const { data } = await supabase.auth.getClaims();
   const loggedIn = Boolean(data?.claims);
   const isPublic = PUBLIC_PATHS.includes(request.nextUrl.pathname);
+  // A server action (background poll, button click) must never get a
+  // redirect page back: Next.js can't read it and shows "An unexpected
+  // response was received from the server" (e.g. a poll right after logout).
+  // The action checks the login itself and sends the visitor to /login
+  // properly; the backend checks every request too.
+  const isServerAction = request.method === "POST" && request.headers.has("next-action");
 
-  if (isOpenPath(request.nextUrl.pathname)) return response;
+  if (isOpenPath(request.nextUrl.pathname) || isServerAction) return response;
   // Old sign-in addresses (bookmarks, tabs left open from another app on this
   // port) do not exist here. Send them to the real entry point instead of a 404.
   if (request.nextUrl.pathname.startsWith("/auth/")) {
