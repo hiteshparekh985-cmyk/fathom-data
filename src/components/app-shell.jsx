@@ -4,6 +4,7 @@ import Box from "@mui/material/Box";
 import Container from "@mui/material/Container";
 import Skeleton from "@mui/material/Skeleton";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
+import HistoryIcon from "@mui/icons-material/History";
 import ManageAccountsOutlinedIcon from "@mui/icons-material/ManageAccountsOutlined";
 import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
 import { getCurrentUser } from "@/lib/auth";
@@ -17,6 +18,7 @@ const NAV = [
   { key: "recordings", label: "Recordings", href: "/dashboard", icon: VideoLibraryOutlinedIcon },
   { key: "projects", label: "Projects", href: "/projects", icon: FolderOutlinedIcon },
   { key: "accounts", label: "Fathom accounts", href: "/accounts", icon: ManageAccountsOutlinedIcon },
+  { key: "activity", label: "Activity", href: "/activity", icon: HistoryIcon },
 ];
 
 // Frame shared by every logged-in page: a navigation bar across the top and
