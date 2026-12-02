@@ -42,6 +42,9 @@ const nextConfig = {
   allowedDevOrigins: ["*.ngrok-free.app", "*.ngrok-free.dev", "*.ngrok.app", "*.ngrok.dev"],
   cacheComponents: true,
   partialPrefetching: true,
+  // The repo root has its own package-lock.json (for starting both apps);
+  // this tells Next.js the frontend project is this folder.
+  turbopack: { root: import.meta.dirname },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

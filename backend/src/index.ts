@@ -1,5 +1,4 @@
 import express from "express";
-import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import { env } from "./config/env.js";
@@ -15,13 +14,8 @@ app.disable("x-powered-by");
 app.set("trust proxy", env.TRUST_PROXY);
 
 app.use(helmet());
-app.use(
-  cors({
-    origin: env.FRONTEND_URL,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allowedHeaders: ["Content-Type", "Authorization"],
-  }),
-);
+// No CORS: browsers never call this server. Only the frontend's server does,
+// on the same machine, and server-to-server calls do not use CORS.
 // Per-IP ceiling against floods. It is generous because every logged-in user
 // reaches this server through the frontend server, which is a single IP.
 // The real per-person limit is applied per user inside /api.

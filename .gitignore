@@ -4,5 +4,4 @@ node_modules
 dist
 .next
 .cache
-_old-*
 mcp-server
