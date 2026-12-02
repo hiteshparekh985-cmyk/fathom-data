@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
+import { logAuthEvent, logFailedLogin } from "@/lib/api";
 import { createClient } from "@/lib/supabase/server";
 
 // Every action returns { error?, message?, email } so the form can show the
@@ -35,13 +36,15 @@ export async function login(_prev, formData) {
   if (!parsed.success) return { error: "Invalid email or password.", email: input.email };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { data, error } = await supabase.auth.signInWithPassword(parsed.data);
   if (error) {
+    await logFailedLogin(parsed.data.email);
     if (error.code === "email_not_confirmed") {
       return { error: "Please confirm your email first. Check your inbox.", email: input.email };
     }
     return { error: "Invalid email or password.", email: input.email };
   }
+  await logAuthEvent("login", data.session?.access_token);
   redirect("/dashboard");
 }
 
@@ -60,12 +63,18 @@ export async function signup(_prev, formData) {
   }
 
   // Email confirmation is off in Supabase: the user is logged in right away.
-  if (data.session) redirect("/dashboard");
+  // (With it on there is no session yet; Supabase's own logs have the signup.)
+  if (data.session) {
+    await logAuthEvent("signup", data.session.access_token);
+    redirect("/dashboard");
+  }
   return { message: "Check your email to confirm your account, then log in.", email: "" };
 }
 
 export async function logout() {
   const supabase = await createClient();
+  const { data } = await supabase.auth.getSession();
+  await logAuthEvent("logout", data.session?.access_token);
   // "local": log out this browser only. The default would also end the
   // sessions of every other browser and device using the same account.
   await supabase.auth.signOut({ scope: "local" });
@@ -113,5 +122,7 @@ export async function changePassword(_prev, formData) {
 
   // Whoever was logged in elsewhere with the old password has to log in again.
   await supabase.auth.signOut({ scope: "others" });
+  const { data: now } = await supabase.auth.getSession();
+  await logAuthEvent("password_changed", now.session?.access_token);
   return { message: "Your password has been changed. Other devices have been logged out." };
 }

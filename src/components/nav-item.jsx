@@ -1,8 +1,9 @@
 "use client";
 
-import NextLink from "next/link";
+import NextLink, { useLinkStatus } from "next/link";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
+import CircularProgress from "@mui/material/CircularProgress";
 
 // One entry of the navigation bar. `icon` is an already rendered icon.
 // The current section sits in a tinted pill.
@@ -29,11 +30,21 @@ export function NavItem({ href, label, icon, selected }) {
         "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
       }}
     >
-      {icon}
+      <NavIcon icon={icon} />
       {/* On phones only the current section shows its name, to fit the bar. */}
       <Box component="span" sx={{ display: { xs: selected ? "inline" : "none", sm: "inline" } }}>
         {label}
       </Box>
     </ButtonBase>
+  );
+}
+
+// The icon, or a small spinner of the same size while the page is loading.
+function NavIcon({ icon }) {
+  const { pending } = useLinkStatus();
+  return (
+    <Box component="span" sx={{ width: 19, height: 19, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+      {pending ? <CircularProgress size={15} thickness={5} color="inherit" /> : icon}
+    </Box>
   );
 }

@@ -52,6 +52,25 @@ async function send(path, init, authHeaders) {
   return res.status === 204 ? null : res.json();
 }
 
+// Tells the backend's activity log about a login, logout, signup or password
+// change, with that user's own token.
+export async function logAuthEvent(action, accessToken) {
+  if (!accessToken) return;
+  await sendLog("/api/activity/auth", { action }, { Authorization: `Bearer ${accessToken}` });
+}
+
+// Same, for a failed login (nobody is logged in, so no token).
+export async function logFailedLogin(email) {
+  await sendLog("/public/activity/login-failed", { email }, {});
+}
+
+// Never throws and gives up after 2 seconds: a log that can not be written
+// must not stop or hold up the login itself.
+async function sendLog(path, body, authHeaders) {
+  const init = { method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(2000) };
+  await send(path, init, authHeaders).catch(() => {});
+}
+
 function request(path, init, authHeaders) {
   return fetch(`${API_URL}${path}`, {
     ...init,
