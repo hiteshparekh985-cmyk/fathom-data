@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase.js";
+import { logActivity } from "./activity.js";
 
 const TABLE = "fathom_sync_runs";
 const KEEP_DAYS = 30;
@@ -59,6 +60,7 @@ export async function saveRuns(logs: RunLog[]): Promise<void> {
   // A quiet run that found nothing new is not worth a row every half hour.
   // Failures always are.
   const worth = logs.filter((log) => log.error || log.added > 0 || log.content > 0);
+  void logSyncActivity(worth);
   try {
     if (worth.length > 0) {
       const { error } = await supabase.from(TABLE).insert(
@@ -81,6 +83,29 @@ export async function saveRuns(logs: RunLog[]): Promise<void> {
     }
   } catch (err) {
     console.error("Saving sync history failed:", err);
+  }
+}
+
+// The same outcomes in the activity log, which keeps them for good and also
+// after the account is removed. Done by the app itself, so no actor.
+async function logSyncActivity(worth: RunLog[]): Promise<void> {
+  if (worth.length === 0) return;
+  try {
+    const { data } = await supabase
+      .from("fathom_connections")
+      .select("id,fathom_user_email,label")
+      .in("id", worth.map((log) => log.connectionId));
+    const names = new Map((data ?? []).map((row) => [row.id as string, (row.fathom_user_email ?? row.label ?? null) as string | null]));
+    for (const log of worth) {
+      logActivity(
+        null,
+        log.error ? "sync.failed" : "sync.finished",
+        { type: "connection", id: log.connectionId, label: names.get(log.connectionId) ?? null },
+        { checked: log.checked, new: log.added, content: log.content, ...(log.error ? { error: log.error } : {}) },
+      );
+    }
+  } catch (err) {
+    console.error("Logging sync activity failed:", err);
   }
 }
 
