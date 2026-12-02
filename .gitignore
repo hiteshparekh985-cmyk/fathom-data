@@ -1,0 +1,8 @@
+node_modules
+.env
+.env.*
+dist
+.next
+.cache
+_old-*
+mcp-server
