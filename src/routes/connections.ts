@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { oauthConfig } from "../config/env.js";
-import { createInvite, createState, INVITE_TTL_MS, verifyState } from "../lib/crypto.js";
+import { createInvite, createState, INVITE_TTL_MS, readInvite, verifyState } from "../lib/crypto.js";
 import { authorizeUrl, exchangeCode, OAuthRejectedError } from "../lib/fathom-oauth.js";
 import { supabase } from "../lib/supabase.js";
 import { validateBody } from "../middleware/validate.js";
@@ -18,6 +18,14 @@ import {
 } from "../services/connections.js";
 import { startSync } from "../services/sync.js";
 import { loadLatestRuns, loadRuns } from "../services/sync-history.js";
+import { logActivity } from "../services/activity.js";
+
+// How a Fathom account is named in the activity log.
+export const connectionTarget = (connection: Connection) => ({
+  type: "connection",
+  id: connection.id,
+  label: connection.fathom_user_email ?? connection.label ?? null,
+});
 
 // Connected Fathom accounts. Mounted under /api, so every route here already
 // requires a logged-in user whose email is in ALLOWED_EMAILS.
@@ -103,6 +111,7 @@ connections.post("/invites", (_req, res) => {
     return;
   }
   const invite = createInvite(res.locals.user.id);
+  logActivity(res.locals.user, "invite.created", { type: "invite", id: readInvite(invite)?.id ?? null });
   // Same site as the OAuth redirect URI: that is the frontend's public HTTPS address.
   const url = new URL(`/connect/${invite}`, oauthConfig.redirectUri).toString();
   res.status(201).json({ url, expiresAt: new Date(Date.now() + INVITE_TTL_MS).toISOString() });
@@ -136,12 +145,16 @@ connections.post("/oauth/callback", validateBody(callbackBody), async (req, res)
   }
 
   let connection = await createOAuthConnection(tokens, res.locals.user.id);
+  const createdId = connection.id;
   try {
     connection = await identify(connection);
   } catch (err) {
     // Connected, but the email could not be read yet. The next sync tries again.
     console.error("Could not identify the new Fathom connection:", err);
   }
+  // identify() moves the tokens onto the existing connection when this
+  // Fathom account was connected before.
+  logActivity(res.locals.user, connection.id === createdId ? "connection.connected" : "connection.reconnected", connectionTarget(connection));
 
   startSync();
   res.status(201).json(toPublic(connection));
@@ -160,5 +173,6 @@ connections.delete("/:id", async (req, res) => {
     return;
   }
   await deleteConnection(connection.id);
+  logActivity(res.locals.user, "connection.removed", connectionTarget(connection));
   res.status(204).end();
 });

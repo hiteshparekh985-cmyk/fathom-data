@@ -12,6 +12,19 @@ import {
   scheduleMatching,
   updateProject,
 } from "../services/projects.js";
+import { logActivity } from "../services/activity.js";
+
+// The project as it was before a change, for the activity log only: when it
+// can not be read, the change itself still goes ahead.
+const findProject = async (id: string) => {
+  try {
+    return (await loadProjects()).find((project) => project.id === id);
+  } catch (err) {
+    console.error("Reading the project for the activity log failed:", err);
+    return undefined;
+  }
+};
+const clientNames = (clients: { name: string }[]) => clients.map((client) => client.name);
 
 // Projects and their clients. Mounted under /api, so every route here already
 // requires a logged-in user whose email is in ALLOWED_EMAILS. Every change
@@ -52,6 +65,7 @@ projects.post(
   validateBody(projectBody),
   handle(async (req, res) => {
     const id = await createProject(req.body.name, req.body.clients);
+    logActivity(res.locals.user, "project.created", { type: "project", id, label: req.body.name }, { clients: clientNames(req.body.clients) });
     scheduleMatching("all");
     res.status(201).json({ id });
   }),
@@ -62,10 +76,26 @@ projects.put(
   validateBody(projectBody),
   handle(async (req, res) => {
     const id = z.uuid().safeParse(req.params.id);
+    const before = id.success ? await findProject(id.data) : undefined;
     if (!id.success || !(await updateProject(id.data, req.body.name, req.body.clients))) {
       res.status(404).json({ error: "Not found" });
       return;
     }
+    const oldClients = clientNames(before?.clients ?? []);
+    const newClients = clientNames(req.body.clients);
+    logActivity(
+      res.locals.user,
+      "project.updated",
+      { type: "project", id: id.data, label: req.body.name },
+      // Without the old project there is nothing to compare with.
+      before
+        ? {
+            ...(before.name !== req.body.name ? { renamed_from: before.name } : {}),
+            clients_added: newClients.filter((name) => !oldClients.includes(name)),
+            clients_removed: oldClients.filter((name) => !newClients.includes(name)),
+          }
+        : {},
+    );
     scheduleMatching("all");
     res.status(204).end();
   }),
@@ -75,10 +105,17 @@ projects.delete(
   "/:id",
   handle(async (req, res) => {
     const id = z.uuid().safeParse(req.params.id);
+    const before = id.success ? await findProject(id.data) : undefined;
     if (!id.success || !(await deleteProject(id.data))) {
       res.status(404).json({ error: "Not found" });
       return;
     }
+    logActivity(
+      res.locals.user,
+      "project.deleted",
+      { type: "project", id: id.data, label: before?.name ?? null },
+      { clients: clientNames(before?.clients ?? []) },
+    );
     scheduleMatching("all");
     res.status(204).end();
   }),
@@ -89,6 +126,7 @@ projects.post(
   validateBody(importBody),
   handle(async (req, res) => {
     const result = await importProjects(req.body.text, req.body.format);
+    logActivity(res.locals.user, "project.imported", { type: "project" }, { format: req.body.format, result });
     scheduleMatching("all");
     res.json(result);
   }),

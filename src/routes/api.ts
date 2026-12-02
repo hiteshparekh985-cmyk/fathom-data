@@ -12,6 +12,7 @@ import { hasThumbnail } from "../services/thumbnails.js";
 import { validateBody } from "../middleware/validate.js";
 import { loadProjects, MissingSchemaError, setRecordingProject } from "../services/projects.js";
 import { projects } from "./projects.js";
+import { activityActors, listActivity, logActivity, MissingActivityTableError } from "../services/activity.js";
 
 // Every route added to this router requires a logged-in user.
 export const api = Router();
@@ -46,6 +47,24 @@ const mediaLimit = rateLimit({
 api.get("/me", (_req, res) => {
   const { id, email } = res.locals.user;
   res.json({ id, email });
+});
+
+// The frontend reports logins, logouts, signups and password changes here,
+// with the user's own token, so they are logged for not-yet-allowed users too.
+// Anyone can sign up, so each user can only add a few of these rows.
+const authEvent = z.object({ action: z.enum(["login", "logout", "signup", "password_changed"]) });
+const authEventLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (_req, res) => String(res.locals.user.id),
+  message: { error: "Too many requests" },
+});
+api.post("/activity/auth", authEventLimit, validateBody(authEvent), (req, res) => {
+  const { id, email } = res.locals.user;
+  logActivity({ id, email }, `auth.${req.body.action}`);
+  res.status(204).end();
 });
 
 // Everything below also requires the user's email to be in ALLOWED_EMAILS.
@@ -285,8 +304,29 @@ api.put("/recordings/:id/project", validateBody(projectChoice), async (req, res)
   const outcome = id.success ? await setRecordingProject(id.data, req.body.project_id) : "no_recording";
   if (outcome === "no_recording") res.status(404).json({ error: "Not found" });
   else if (outcome === "no_project") res.status(400).json({ error: "Invalid request" });
-  else res.status(204).end();
+  else {
+    res.status(204).end();
+    if (id.success) void logProjectChoice(res.locals.user, id.data, req.body.project_id);
+  }
 });
+
+// Logs which project a recording was put in, with readable names.
+async function logProjectChoice(user: { id: string; email?: string }, recordingId: number, projectId: string | null) {
+  try {
+    const [recording, project] = await Promise.all([
+      supabase.from("recordings").select("title").eq("recording_id", recordingId).maybeSingle(),
+      projectId ? supabase.from("projects").select("name").eq("id", projectId).maybeSingle() : null,
+    ]);
+    logActivity(
+      user,
+      "recording.project_set",
+      { type: "recording", id: recordingId, label: recording.data?.title ?? null },
+      { project_id: projectId, project: project?.data?.name ?? null },
+    );
+  } catch (err) {
+    console.error("Logging the project choice failed:", err);
+  }
+}
 
 type Neighbor ={ recording_id: number; title: string | null; display_title: string | null } | null;
 
@@ -314,5 +354,41 @@ api.get("/sync", (_req, res) => {
 });
 
 api.post("/sync", (_req, res) => {
+  logActivity(res.locals.user, "sync.started");
   res.status(202).json(startSync());
+});
+
+const optional = <T extends z.ZodType>(schema: T) => z.union([z.literal("").transform(() => undefined), schema]).optional();
+const activityQuery = z.object({
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  // An email, or "system" for what the app did by itself.
+  actor: optional(z.union([z.literal("system"), z.email()])),
+  // An area like "project", or one action like "project.deleted".
+  action: optional(z.string().regex(/^[a-z_]+(\.[a-z_]+)?$/)),
+  from: optional(z.iso.datetime()),
+  to: optional(z.iso.datetime()),
+});
+
+// The activity log, newest first.
+api.get("/activity", async (req, res) => {
+  const parsed = activityQuery.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid request" });
+    return;
+  }
+  try {
+    const [list, actors] = await Promise.all([listActivity(parsed.data), activityActors()]);
+    // The text of a server error can hold database details: it stays in the
+    // table, and the page only gets where the error happened.
+    const items = list.items.map((row) =>
+      row.action === "server.error" ? { ...row, details: { method: row.details?.method, path: row.details?.path } } : row,
+    );
+    res.json({ ...list, items, actors });
+  } catch (err) {
+    if (err instanceof MissingActivityTableError) {
+      res.status(503).json({ error: "migration_required" });
+      return;
+    }
+    throw err;
+  }
 });

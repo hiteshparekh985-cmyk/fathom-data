@@ -7,6 +7,8 @@ import { authorizeUrl, exchangeCode, OAuthRejectedError } from "../lib/fathom-oa
 import { validateBody } from "../middleware/validate.js";
 import { createOAuthConnection, identify } from "../services/connections.js";
 import { startSync } from "../services/sync.js";
+import { logActivity } from "../services/activity.js";
+import { connectionTarget } from "./connections.js";
 
 // Routes that work WITHOUT an app login: someone who received an invite link
 // connects their own Fathom account. The signed invite is the only credential,
@@ -20,8 +22,17 @@ publicRoutes.use(
     standardHeaders: "draft-8",
     legacyHeaders: false,
     message: { error: "Too many requests" },
+    // Counted separately below, so wrong passwords can not block invite links.
+    skip: (req) => req.path === "/activity/login-failed",
   }),
 );
+const failedLoginLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many requests" },
+});
 
 // Invites that were already used, until they would have expired anyway.
 // Kept in memory: after a restart a used invite works again until it expires.
@@ -87,13 +98,24 @@ publicRoutes.post("/invites/callback", validateBody(callbackBody), async (req, r
   }
 
   // Recorded as connected by the app user who created the invite.
-  const connection = await createOAuthConnection(tokens, invite.userId);
+  let connection = await createOAuthConnection(tokens, invite.userId);
   try {
-    await identify(connection);
+    connection = await identify(connection);
   } catch (err) {
     console.error("Could not identify the invited Fathom connection:", err);
   }
+  // Done by someone without a login here, through an invite.
+  logActivity(null, "invite.used", connectionTarget(connection), { invite_id: invite.id, invited_by: invite.userId });
 
   startSync();
   res.status(201).json({ connected: true });
+});
+
+// The login form reports a failed login here. Nobody is logged in yet, so
+// this is open (with its own rate limit); it only ever adds a log row.
+const failedLogin = z.object({ email: z.email().max(254) });
+publicRoutes.post("/activity/login-failed", failedLoginLimit, validateBody(failedLogin), (req, res) => {
+  const { email } = req.body as z.infer<typeof failedLogin>;
+  logActivity(null, "auth.login_failed", { type: "user", label: email.toLowerCase() });
+  res.status(204).end();
 });
