@@ -10,6 +10,7 @@ import {
   deleteProject,
   DuplicateNameError,
   importProjects,
+  previewImport,
   loadProjects,
   MissingSchemaError,
   recordingCounts,
@@ -44,7 +45,7 @@ const projectBody = z.object({
   clients: z.array(z.object({ name, aliases: z.array(name).max(20).default([]) })).max(100).default([]),
 });
 // The file is read in the browser and sent as text (the JSON limit is 100 kB).
-const importBody = z.object({ format: z.enum(["csv", "tsv"]), text: z.string().min(1).max(90_000) });
+const importBody = z.object({ format: z.enum(["csv", "tsv"]), text: z.string().min(1).max(90_000), preview: z.boolean().optional() });
 
 // Answers the frontend already understands instead of a generic error.
 function handle(fn: (req: Request, res: Response) => Promise<void>): RequestHandler {
@@ -100,17 +101,13 @@ projects.post(
   handle(async (req, res) => {
     if (!isAdmin(res.locals.user)) {
       // Manager: only a request; the project exists once an admin approves.
-      const requestId = await requestChange(res.locals.user.id, null, req.body.name, req.body.clients);
-      logActivity(res.locals.user, "project.change_requested", { type: "project", label: req.body.name }, {
-        request_id: requestId,
-        new_project: true,
-        clients: clientNames(req.body.clients),
-      });
+      // Requests, approvals and rejections are not logged (only sensitive
+      // actions are, to keep the log small); the request list shows them.
+      await requestChange(res.locals.user.id, null, req.body.name, req.body.clients);
       res.status(202).json({ pending: true });
       return;
     }
     const id = await createProject(req.body.name, req.body.clients);
-    logActivity(res.locals.user, "project.created", { type: "project", id, label: req.body.name }, { clients: clientNames(req.body.clients) });
     scheduleMatching("all");
     res.status(201).json({ id });
   }),
@@ -131,35 +128,14 @@ projects.put(
         res.status(404).json({ error: "Not found" });
         return;
       }
-      const requestId = await requestChange(res.locals.user.id, id.data, req.body.name, req.body.clients);
-      logActivity(res.locals.user, "project.change_requested", { type: "project", id: id.data, label: project.name }, {
-        request_id: requestId,
-        ...(project.name !== req.body.name ? { rename_to: req.body.name } : {}),
-        clients: clientNames(req.body.clients),
-      });
+      await requestChange(res.locals.user.id, id.data, req.body.name, req.body.clients);
       res.status(202).json({ pending: true });
       return;
     }
-    const before = id.success ? await findProject(id.data) : undefined;
     if (!id.success || !(await updateProject(id.data, req.body.name, req.body.clients))) {
       res.status(404).json({ error: "Not found" });
       return;
     }
-    const oldClients = clientNames(before?.clients ?? []);
-    const newClients = clientNames(req.body.clients);
-    logActivity(
-      res.locals.user,
-      "project.updated",
-      { type: "project", id: id.data, label: req.body.name },
-      // Without the old project there is nothing to compare with.
-      before
-        ? {
-            ...(before.name !== req.body.name ? { renamed_from: before.name } : {}),
-            clients_added: newClients.filter((name) => !oldClients.includes(name)),
-            clients_removed: oldClients.filter((name) => !newClients.includes(name)),
-          }
-        : {},
-    );
     scheduleMatching("all");
     res.status(204).end();
   }),
@@ -194,13 +170,7 @@ projects.post(
   handle(async (req, res) => {
     const id = z.uuid().safeParse(req.params.id);
     if (!id.success) throw new RequestGoneError();
-    const { request, projectId } = await approveChange(id.data, res.locals.user.id);
-    logActivity(res.locals.user, "project.change_approved", { type: "project", id: projectId, label: request.name }, {
-      request_id: request.id,
-      requested_by: request.requested_by_email,
-      new_project: request.project_id === null,
-      clients: clientNames(request.clients),
-    });
+    await approveChange(id.data, res.locals.user.id);
     scheduleMatching("all");
     res.status(204).end();
   }),
@@ -212,11 +182,7 @@ projects.post(
   handle(async (req, res) => {
     const id = z.uuid().safeParse(req.params.id);
     if (!id.success) throw new RequestGoneError();
-    const request = await rejectChange(id.data, res.locals.user.id);
-    logActivity(res.locals.user, "project.change_rejected", { type: "project", id: request.project_id, label: request.name }, {
-      request_id: request.id,
-      requested_by: request.requested_by_email,
-    });
+    await rejectChange(id.data, res.locals.user.id);
     res.status(204).end();
   }),
 );
@@ -257,6 +223,11 @@ projects.post(
   requireAdmin,
   validateBody(importBody),
   handle(async (req, res) => {
+    // A preview saves nothing, so it is not logged and matches nothing.
+    if (req.body.preview) {
+      res.json(await previewImport(req.body.text, req.body.format));
+      return;
+    }
     const result = await importProjects(req.body.text, req.body.format);
     logActivity(res.locals.user, "project.imported", { type: "project" }, { format: req.body.format, result });
     scheduleMatching("all");

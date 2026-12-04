@@ -10,10 +10,13 @@ import PeopleOutlinedIcon from "@mui/icons-material/PeopleOutlined";
 import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
 import { getCurrentUser } from "@/lib/auth";
 import { Brand } from "./brand";
+import { GlobalSearch } from "./global-search";
 import { NavItem } from "./nav-item";
 import { UserMenu } from "./user-menu";
 
-const NAVBAR_HEIGHT = 60;
+// Sidebar width: icons only below md, icon + label from md up.
+const SIDEBAR_WIDTH = { xs: 72, md: 240 };
+const TOPBAR_HEIGHT = 64;
 
 const NAV = [
   { key: "recordings", label: "Recordings", href: "/dashboard", icon: VideoLibraryOutlinedIcon },
@@ -23,38 +26,48 @@ const NAV = [
   { key: "activity", label: "Activity", href: "/activity", icon: HistoryIcon, adminOnly: true },
 ];
 
-// Frame shared by every logged-in page: a navigation bar across the top and
-// the page below it. `active` is the key of the current section in NAV.
+// Frame shared by every logged-in page: a navigation sidebar on the left and
+// the page to its right. `active` is the key of the current section in NAV.
 export function AppShell({ children, active, maxWidth = "md" }) {
   return (
-    <Box sx={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
+    <Box sx={{ minHeight: "100dvh", display: "flex" }}>
       <Box
-        component="header"
+        component="aside"
         sx={{
           position: "sticky",
           top: 0,
           zIndex: 10,
-          height: NAVBAR_HEIGHT,
+          height: "100dvh",
+          width: SIDEBAR_WIDTH,
           flexShrink: 0,
           display: "flex",
-          alignItems: "center",
-          gap: { xs: 1, sm: 2 },
-          px: { xs: 2, sm: 3, md: 5 },
+          flexDirection: "column",
+          gap: 3,
+          px: { xs: 1.5, md: 2 },
+          py: 2.5,
           bgcolor: "rgba(var(--mui-palette-background-paperChannel) / 0.72)",
           backdropFilter: "blur(24px) saturate(180%)",
           WebkitBackdropFilter: "blur(24px) saturate(180%)",
-          borderBottom: "1px solid rgba(var(--mui-palette-text-primaryChannel) / 0.08)",
+          borderRight: "1px solid rgba(var(--mui-palette-text-primaryChannel) / 0.08)",
         }}
       >
-        <NextLink href="/dashboard" style={{ display: "inline-flex", textDecoration: "none" }}>
-          <Brand compact />
+        {/* A plain link: this is a server component, so NextLink cannot be
+            passed to a MUI component as its `component`. */}
+        <NextLink href="/dashboard" style={{ textDecoration: "none" }}>
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: { xs: "center", md: "flex-start" },
+              px: { md: 1 },
+              // The name shows only when the sidebar is wide.
+              "& .MuiTypography-root": { display: { xs: "none", md: "block" } },
+            }}
+          >
+            <Brand />
+          </Box>
         </NextLink>
 
-        <Box
-          component="nav"
-          aria-label="Main"
-          sx={{ display: "flex", alignItems: "center", gap: 0.5, ml: { xs: 0.5, sm: 3 }, minWidth: 0 }}
-        >
+        <Box component="nav" aria-label="Main" sx={{ display: "flex", flexDirection: "column", gap: 0.5, flexGrow: 1, minHeight: 0, overflowY: "auto" }}>
           {/* Until the user is known, only the items everyone may use are
               shown, so admin items never flash up for other users. */}
           <Suspense fallback={<NavItems active={active} />}>
@@ -62,16 +75,41 @@ export function AppShell({ children, active, maxWidth = "md" }) {
           </Suspense>
         </Box>
 
-        <Box sx={{ flexGrow: 1 }} />
-
-        <Suspense fallback={<Skeleton variant="circular" width={34} height={34} />}>
-          <UserBadge />
-        </Suspense>
       </Box>
 
-      <Container component="main" maxWidth={maxWidth} sx={{ py: { xs: 3, md: 4.5 }, px: { xs: 2, sm: 3, md: 5 } }}>
-        {children}
-      </Container>
+      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+        {/* Top bar: the global search on the left, the account menu on the right. */}
+        <Box
+          component="header"
+          sx={{
+            position: "sticky",
+            top: 0,
+            zIndex: 9,
+            height: TOPBAR_HEIGHT,
+            display: "flex",
+            alignItems: "center",
+            gap: 2,
+            px: { xs: 2, sm: 3, md: 5 },
+            bgcolor: "rgba(var(--mui-palette-background-paperChannel) / 0.72)",
+            backdropFilter: "blur(24px) saturate(180%)",
+            WebkitBackdropFilter: "blur(24px) saturate(180%)",
+            borderBottom: "1px solid rgba(var(--mui-palette-text-primaryChannel) / 0.08)",
+          }}
+        >
+          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+            <Suspense fallback={<Skeleton variant="rounded" height={40} sx={{ maxWidth: 520 }} />}>
+              <GlobalSearch />
+            </Suspense>
+          </Box>
+          <Suspense fallback={<Skeleton variant="circular" width={34} height={34} />}>
+            <UserBadge />
+          </Suspense>
+        </Box>
+
+        <Container component="main" maxWidth={maxWidth} sx={{ py: { xs: 2.5, md: 3 }, px: { xs: 2, sm: 3, md: 5 } }}>
+          {children}
+        </Container>
+      </Box>
     </Box>
   );
 }

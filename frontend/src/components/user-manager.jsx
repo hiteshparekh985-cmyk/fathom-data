@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Alert from "@mui/material/Alert";
 import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
@@ -12,14 +12,11 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import IconButton from "@mui/material/IconButton";
-import InputAdornment from "@mui/material/InputAdornment";
 import MenuItem from "@mui/material/MenuItem";
-import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
-import Table from "@mui/material/Table";
+import { DataTable } from "./data-table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
@@ -30,7 +27,6 @@ import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import LockResetIcon from "@mui/icons-material/LockReset";
-import SearchIcon from "@mui/icons-material/Search";
 import { addUser, removeUser, resetUserPassword, saveUser } from "@/app/actions/users";
 
 const ROLES = [
@@ -46,7 +42,8 @@ const when = (iso) =>
 export function UserManager({ users, meId }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [query, setQuery] = useState("");
+  // The search box is the global one in the top bar (?q= in the URL).
+  const query = useSearchParams().get("q") ?? "";
   const [roleFilter, setRoleFilter] = useState("all");
   // form: null | { id (null = new), email, name, role }
   const [form, setForm] = useState(null);
@@ -116,48 +113,29 @@ export function UserManager({ users, meId }) {
             {counts.developer} developer
           </Typography>
         </Box>
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={() => {
-            setError("");
-            setForm({ id: null, email: "", name: "", role: "developer" });
-          }}
-        >
-          Add user
-        </Button>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+          <TextField select size="small" aria-label="Role" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} sx={{ minWidth: 160 }}>
+            <MenuItem value="all">All roles</MenuItem>
+            {ROLES.map((role) => (
+              <MenuItem key={role.value} value={role.value}>
+                {role.label}
+              </MenuItem>
+            ))}
+          </TextField>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => {
+              setError("");
+              setForm({ id: null, email: "", name: "", role: "developer" });
+            }}
+          >
+            Add user
+          </Button>
+        </Box>
       </Box>
 
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mb: 2 }}>
-        <TextField
-          size="small"
-          placeholder="Search by name or email"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          sx={{ flex: 1, maxWidth: { sm: 360 } }}
-          slotProps={{
-            input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-            },
-          }}
-        />
-        <TextField select size="small" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} sx={{ minWidth: 160 }}>
-          <MenuItem value="all">All roles</MenuItem>
-          {ROLES.map((role) => (
-            <MenuItem key={role.value} value={role.value}>
-              {role.label}
-            </MenuItem>
-          ))}
-        </TextField>
-      </Stack>
-
-      <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: "hidden" }}>
-        <TableContainer>
-          <Table sx={{ minWidth: 640 }}>
+      <DataTable minWidth={640} maxHeight="calc(100dvh - 120px)">
             <TableHead>
               <TableRow>
                 <TableCell>User</TableCell>
@@ -186,7 +164,8 @@ export function UserManager({ users, meId }) {
                           {(user.name || user.email)[0].toUpperCase()}
                         </Avatar>
                         <Box sx={{ minWidth: 0 }}>
-                          <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+                          {/* A div, not the default <p>: a Chip (a div) may not sit inside a <p>. */}
+                          <Typography component="div" sx={{ fontWeight: 600, fontSize: 14 }}>
                             {user.name || user.email}
                             {isMe && <Chip size="small" label="You" sx={{ ml: 1, height: 20 }} />}
                           </Typography>
@@ -254,9 +233,7 @@ export function UserManager({ users, meId }) {
                 );
               })}
             </TableBody>
-          </Table>
-        </TableContainer>
-      </Paper>
+          </DataTable>
       {error && !form && !toDelete && (
         <Alert severity="error" sx={{ mt: 2 }} onClose={() => setError("")}>
           {error}

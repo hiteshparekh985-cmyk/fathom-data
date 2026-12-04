@@ -51,7 +51,6 @@ users.post(
   validateBody(createBody),
   handle(async (req, res) => {
     const { user, password } = await createAppUser(req.body);
-    logActivity(res.locals.user, "user.created", { type: "user", id: user.id, label: user.email }, { role: user.role });
     res.status(201).json({ user, password });
   }),
 );

@@ -5,11 +5,9 @@ import NextLink from "next/link";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import LinearProgress from "@mui/material/LinearProgress";
-import Paper from "@mui/material/Paper";
-import Table from "@mui/material/Table";
+import { DataTable } from "./data-table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
@@ -63,18 +61,32 @@ export function ActivityTable({ initial, query }) {
   }, [loadMore, done]);
 
   return (
-    <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: "hidden" }}>
-      {/* Scrolls inside the box so the header row can stay in view. */}
-      <TableContainer ref={box} sx={{ maxHeight: "calc(100dvh - 150px)" }}>
-        <Table
-          stickyHeader
-          sx={{
-            tableLayout: "fixed",
-            minWidth: 900,
-            "& th, & td": { px: 2.5, py: 1.75, fontSize: 14, verticalAlign: "top", overflowWrap: "anywhere" },
-            "& th": { bgcolor: "background.paper", fontWeight: 600, color: "text.secondary", fontSize: 13 },
-          }}
-        >
+    // Scrolls inside the box so the header row can stay in view.
+    <DataTable
+      minWidth={900}
+      maxHeight="calc(100dvh - 150px)"
+      containerRef={box}
+      sx={{ tableLayout: "fixed", "& td": { verticalAlign: "top", overflowWrap: "anywhere" } }}
+      footer={
+        // The end of the list: reaching it loads the next batch.
+        <Box ref={end} sx={{ px: 2.5, py: 2, textAlign: "center" }}>
+          {loading && <LinearProgress sx={{ borderRadius: 1 }} aria-label="Loading more activity" />}
+          {error && (
+            <Typography color="error" sx={{ fontSize: 14 }}>
+              {error}{" "}
+              <Button size="small" onClick={() => setError("")}>
+                Try again
+              </Button>
+            </Typography>
+          )}
+          {done && !loading && (
+            <Typography color="textSecondary" sx={{ fontSize: 13 }}>
+              That&apos;s everything ({total.toLocaleString("en")} {total === 1 ? "event" : "events"})
+            </Typography>
+          )}
+        </Box>
+      }
+    >
           <colgroup>
             <col style={{ width: 190 }} />
             <col style={{ width: "20%" }} />
@@ -114,27 +126,7 @@ export function ActivityTable({ initial, query }) {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
-
-        {/* The end of the list: reaching it loads the next batch. */}
-        <Box ref={end} sx={{ px: 2.5, py: 2, textAlign: "center" }}>
-          {loading && <LinearProgress sx={{ borderRadius: 1 }} aria-label="Loading more activity" />}
-          {error && (
-            <Typography color="error" sx={{ fontSize: 14 }}>
-              {error}{" "}
-              <Button size="small" onClick={() => setError("")}>
-                Try again
-              </Button>
-            </Typography>
-          )}
-          {done && !loading && (
-            <Typography color="textSecondary" sx={{ fontSize: 13 }}>
-              That&apos;s everything ({total.toLocaleString("en")} {total === 1 ? "event" : "events"})
-            </Typography>
-          )}
-        </Box>
-      </TableContainer>
-    </Paper>
+    </DataTable>
   );
 }
 

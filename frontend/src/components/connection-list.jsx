@@ -11,10 +11,15 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
-import Divider from "@mui/material/Divider";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
+import IconButton from "@mui/material/IconButton";
+import { DataTable } from "./data-table";
+import TableBody from "@mui/material/TableBody";
+import TableCell from "@mui/material/TableCell";
+import TableHead from "@mui/material/TableHead";
+import TableRow from "@mui/material/TableRow";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import LinkOffIcon from "@mui/icons-material/LinkOff";
 import { disconnectFathom } from "@/app/actions/connections";
 import Avatar from "@mui/material/Avatar";
 import { hueOf, initialsOf } from "@/lib/people";
@@ -54,98 +59,92 @@ export function ConnectionList({ connections }) {
 
   return (
     <>
-      <Box
-        sx={{
-          display: "grid",
-          gap: 2.5,
-          gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(3, 1fr)", xl: "repeat(4, 1fr)" },
-        }}
-      >
-        {connections.map((connection) => {
-          const status = STATUS[connection.status] ?? STATUS.error;
-          const displayName = connection.email ?? connection.label ?? "Fathom account";
-          return (
-            <Paper
-              key={connection.id}
-              variant="outlined"
-              sx={{ borderRadius: 1.5, display: "flex", flexDirection: "column", minWidth: 0 }}
-            >
-              <Box sx={{ p: 2.5, flexGrow: 1 }}>
-                <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-                  <Avatar
-                    aria-hidden="true"
-                    sx={{
-                      width: 44,
-                      height: 44,
-                      fontSize: 15,
-                      fontWeight: 700,
-                      color: "#fff",
-                      bgcolor: `hsl(${hueOf(displayName)} 42% 40%)`,
-                    }}
-                  >
-                    {initialsOf(connection.name ?? displayName)}
-                  </Avatar>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography noWrap title={displayName} sx={{ fontWeight: 600 }}>
-                      {displayName}
-                    </Typography>
-                    <Typography noWrap color="textSecondary" sx={{ fontSize: 14 }}>
-                      {connection.email
-                        ? // The label often repeats the name; show each only once.
-                          [...new Set([connection.name, connection.label].filter(Boolean))].join(" · ")
-                        : "Email not known yet (shown after the first sync)"}
-                    </Typography>
-                  </Box>
-                </Stack>
-
-                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", mt: 2 }}>
-                  <Chip size="small" variant="outlined" color={status.color} label={status.label} />
-                  <Chip size="small" variant="outlined" label={connection.authType === "oauth" ? "OAuth" : "API key"} />
-                </Stack>
-
-                <Box sx={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 2, rowGap: 0.5, mt: 2, fontSize: 13 }}>
-                  <Typography color="textSecondary" sx={{ fontSize: 13 }}>
-                    Recordings
-                  </Typography>
-                  <Typography sx={{ fontSize: 13, fontWeight: 600, textAlign: "right" }}>
-                    {connection.recordingCount.toLocaleString("en")}
-                  </Typography>
-                  <Typography color="textSecondary" sx={{ fontSize: 13 }}>
-                    Last synced
-                  </Typography>
-                  <Typography sx={{ fontSize: 13, textAlign: "right" }}>
-                    {connection.lastSyncedAt ? <DateTime value={connection.lastSyncedAt} /> : "Not yet"}
-                  </Typography>
-                </Box>
-              </Box>
-
-              {connection.status !== "active" && (
-                <Alert severity={connection.status === "expired" ? "warning" : "error"} sx={{ mx: 2.5, mb: 2.5, fontSize: 13 }}>
-                  {connection.status === "expired"
-                    ? "Fathom no longer accepts this connection. Connect this account again to keep it syncing."
-                    : (connection.lastError ?? "The last sync failed. It will be tried again automatically.")}
-                </Alert>
-              )}
-
-              <Divider />
-              <Box sx={{ px: 2.5, py: 1.5, minHeight: 60, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-                <Button size="small" color="inherit" startIcon={<HistoryIcon />} onClick={() => setHistoryOf(connection)} sx={{ color: "text.secondary", ml: -0.75 }}>
-                  Sync history
-                </Button>
-                {connection.managedInEnv ? (
-                  <Typography color="textSecondary" sx={{ fontSize: 13 }}>
-                    Set in backend .env
-                  </Typography>
-                ) : (
-                  <Button color="error" variant="outlined" size="small" onClick={() => setTarget(connection)}>
-                    Disconnect
-                  </Button>
-                )}
-              </Box>
-            </Paper>
-          );
-        })}
-      </Box>
+      <DataTable minWidth={860} maxHeight="calc(100dvh - 120px)">
+            <TableHead>
+              <TableRow>
+                <TableCell>Account</TableCell>
+                <TableCell>Status</TableCell>
+                <TableCell>Type</TableCell>
+                <TableCell align="right">Recordings</TableCell>
+                <TableCell>Last synced</TableCell>
+                <TableCell align="right">Actions</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {connections.map((connection) => {
+                const status = STATUS[connection.status] ?? STATUS.error;
+                const displayName = connection.email ?? connection.label ?? "Fathom account";
+                const problem =
+                  connection.status === "active"
+                    ? ""
+                    : connection.status === "expired"
+                      ? "Fathom no longer accepts this connection. Connect this account again to keep it syncing."
+                      : (connection.lastError ?? "The last sync failed. It will be tried again automatically.");
+                return (
+                  <TableRow key={connection.id} hover>
+                    <TableCell sx={{ maxWidth: 380 }}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
+                        <Avatar
+                          aria-hidden="true"
+                          sx={{ width: 36, height: 36, fontSize: 13, fontWeight: 700, color: "#fff", bgcolor: `hsl(${hueOf(displayName)} 42% 40%)` }}
+                        >
+                          {initialsOf(connection.name ?? displayName)}
+                        </Avatar>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography noWrap title={displayName} sx={{ fontWeight: 600, fontSize: 14 }}>
+                            {displayName}
+                          </Typography>
+                          <Typography noWrap color="textSecondary" sx={{ fontSize: 13 }}>
+                            {connection.email
+                              ? // The label often repeats the name; show each only once.
+                                [...new Set([connection.name, connection.label].filter(Boolean))].join(" · ")
+                              : "Email not known yet (shown after the first sync)"}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    </TableCell>
+                    <TableCell sx={{ maxWidth: 260 }}>
+                      <Chip size="small" variant="outlined" color={status.color} label={status.label} />
+                      {problem && (
+                        <Tooltip title={problem}>
+                          <Typography noWrap sx={{ fontSize: 12.5, mt: 0.5, color: `${status.color}.main` }}>
+                            {problem}
+                          </Typography>
+                        </Tooltip>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Chip size="small" variant="outlined" label={connection.authType === "oauth" ? "OAuth" : "API key"} />
+                    </TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 600, fontSize: 14 }}>
+                      {connection.recordingCount.toLocaleString("en")}
+                    </TableCell>
+                    <TableCell sx={{ color: "text.secondary", fontSize: 14, whiteSpace: "nowrap" }}>
+                      {connection.lastSyncedAt ? <DateTime value={connection.lastSyncedAt} /> : "Not yet"}
+                    </TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                      <Tooltip title="Sync history">
+                        <IconButton size="small" aria-label={`Sync history of ${displayName}`} onClick={() => setHistoryOf(connection)}>
+                          <HistoryIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      {connection.managedInEnv ? (
+                        <Typography component="span" color="textSecondary" sx={{ fontSize: 13, ml: 1 }}>
+                          Set in .env
+                        </Typography>
+                      ) : (
+                        <Tooltip title="Disconnect">
+                          <IconButton size="small" color="error" aria-label={`Disconnect ${displayName}`} onClick={() => setTarget(connection)}>
+                            <LinkOffIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+      </DataTable>
 
       <SyncHistoryDialog connection={historyOf} onClose={() => setHistoryOf(null)} />
 

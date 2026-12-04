@@ -86,7 +86,7 @@ async function Recordings({ searchParams }) {
       <Stack
         direction={{ xs: "column", sm: "row" }}
         spacing={2}
-        sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", mb: 3 }}
+        sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", mb: 2.5 }}
       >
         <Box>
           <Typography variant="h4" component="h1">

@@ -129,6 +129,13 @@ async function replaceClients(projectId: string, clients: ClientInput[]): Promis
 // --- Import from a .csv / .tsv table ------------------------------------------
 
 export type ImportResult = { projectsAdded: number; projectsUpdated: number; clientsAdded: number; skippedRows: number };
+// What a preview shows per project of the file.
+export type ImportPreviewProject = {
+  name: string;
+  status: "new" | "updated" | "unchanged";
+  clients: { name: string; aliases: string[]; isNew: boolean; newAliases: string[] }[];
+};
+export type ImportPreview = ImportResult & { projects: ImportPreviewProject[] };
 const MAX_ROWS = 2000;
 const MAX_NAME = 120;
 
@@ -136,6 +143,47 @@ const MAX_NAME = 120;
 // A header row is optional. Nothing is removed: existing projects and clients
 // stay, new ones are added, new spellings are added to existing clients.
 export async function importProjects(text: string, format: "csv" | "tsv"): Promise<ImportResult> {
+  const { result, groups, existing } = await readImport(text, format);
+  for (const [name, group] of groups) {
+    const project = existing.get(name);
+    if (!project) {
+      await createProject(group.name, group.clients);
+      continue;
+    }
+    const kept = project.clients.map((client) => ({ name: client.name, aliases: client.aliases }));
+    await updateProject(project.id, project.name, [...kept, ...group.clients]);
+  }
+  return result;
+}
+
+// The same reading as importProjects, but nothing is saved: what the import
+// would add, per project, so the admin can check the file first.
+export async function previewImport(text: string, format: "csv" | "tsv"): Promise<ImportPreview> {
+  const { result, groups, existing } = await readImport(text, format);
+  const projects: ImportPreviewProject[] = [];
+  for (const [name, group] of groups) {
+    const project = existing.get(name);
+    const known = new Map((project?.clients ?? []).map((client) => [key(client.name), client]));
+    // Rows of the same client are shown once, their spellings together.
+    const merged = new Map<string, { name: string; aliases: string[] }>();
+    for (const client of group.clients) {
+      const entry = merged.get(key(client.name)) ?? { name: client.name, aliases: [] };
+      for (const alias of client.aliases) if (!entry.aliases.some((a) => key(a) === key(alias))) entry.aliases.push(alias);
+      merged.set(key(client.name), entry);
+    }
+    const clients = [...merged.values()].map((client) => {
+      const old = known.get(key(client.name));
+      const oldAliases = new Set((old?.aliases ?? []).map(key));
+      return { ...client, isNew: !old, newAliases: client.aliases.filter((alias) => !oldAliases.has(key(alias))) };
+    });
+    const changed = clients.some((client) => client.isNew || client.newAliases.length > 0);
+    projects.push({ name: project?.name ?? group.name, status: !project ? "new" : changed ? "updated" : "unchanged", clients });
+  }
+  return { ...result, projects };
+}
+
+// Reads the file and counts what the import does, against the projects saved now.
+async function readImport(text: string, format: "csv" | "tsv") {
   const rows = parseTable(text, format === "tsv" ? "\t" : ",").slice(0, MAX_ROWS + 1);
   const columns = readHeader(rows[0] ?? []);
   if (columns) rows.shift();
@@ -164,18 +212,15 @@ export async function importProjects(text: string, format: "csv" | "tsv"): Promi
     const project = existing.get(name);
     const newClients = new Set(group.clients.map((client) => key(client.name)));
     if (!project) {
-      await createProject(group.name, group.clients);
       result.projectsAdded += 1;
       result.clientsAdded += newClients.size;
       continue;
     }
     for (const client of project.clients) newClients.delete(key(client.name));
     result.clientsAdded += newClients.size;
-    const kept = project.clients.map((client) => ({ name: client.name, aliases: client.aliases }));
-    await updateProject(project.id, project.name, [...kept, ...group.clients]);
     result.projectsUpdated += 1;
   }
-  return result;
+  return { result, groups, existing };
 }
 
 // Column positions when the first row is a header, found by name, in any

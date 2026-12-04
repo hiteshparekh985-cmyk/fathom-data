@@ -77,6 +77,15 @@ export async function setRecordingProject(recordingId, projectId) {
 }
 
 // format: "csv" or "tsv"; text: the file's contents.
+// What importing the file would do, without saving anything.
+export async function previewImport(format, text) {
+  try {
+    return { ok: true, preview: await api("/api/projects/import", { method: "POST", body: JSON.stringify({ format, text, preview: true }) }) };
+  } catch (error) {
+    return failure(error, "Could not read the file. Please check it and try again.");
+  }
+}
+
 export async function importProjects(format, text) {
   try {
     return { ok: true, result: await api("/api/projects/import", { method: "POST", body: JSON.stringify({ format, text }) }) };

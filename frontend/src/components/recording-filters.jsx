@@ -41,7 +41,6 @@ const select = {
   },
 };
 const option = { fontSize: 14, borderRadius: 1, minHeight: 36, "&.Mui-selected": { fontWeight: 600 } };
-const SEARCH_DELAY_MS = 500;
 
 // A drop-down with a search box on top: the list opens with the cursor in the
 // box, and the typed text is forgotten when the list closes.
@@ -98,7 +97,6 @@ export function RecordingFilters({ accounts, projects, values }) {
     () => String(values.tz),
   );
   const form = useRef(null);
-  const typing = useRef(null);
   // Project and client are linked (the client list depends on the project), so
   // they are kept here; the URL wins when it changes (e.g. "Clear").
   const [project, setProject] = useState(values.project);
@@ -115,10 +113,6 @@ export function RecordingFilters({ accounts, projects, values }) {
 
   // After React has written the new value into the form.
   const apply = () => setTimeout(() => form.current?.requestSubmit(), 0);
-  const applySoon = () => {
-    clearTimeout(typing.current);
-    typing.current = setTimeout(apply, SEARCH_DELAY_MS);
-  };
 
   const chosenProject = projects.find((p) => p.id === project);
   const clientOptions = chosenProject
@@ -137,32 +131,26 @@ export function RecordingFilters({ accounts, projects, values }) {
       replace
       scroll={false}
       variant="outlined"
-      sx={{ p: 2, mb: 4, borderRadius: 1.5, position: "relative", overflow: "hidden" }}
+      sx={{ p: 1.5, mb: 3, borderRadius: 1.5, position: "relative", overflow: "hidden" }}
     >
       <input type="hidden" name="tz" value={tz} />
-      {/* Fields share each row and wrap as the space narrows; search gets the most room. */}
-      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "center", "& > .MuiTextField-root": { flex: "1 1 150px" } }}>
-        <TextField
-          name="q"
-          label="Search"
-          defaultValue={values.q}
-          placeholder="Meeting title"
-          size="small"
-          onChange={applySoon}
-          sx={{ "&&": { flex: "2 1 220px" } }}
-          slotProps={{
-            ...shrink,
-            htmlInput: { maxLength: 100 },
-            input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-            },
-          }}
-        />
-
+      {/* The text of the global search (top bar), kept when a filter changes. */}
+      <input type="hidden" name="q" value={values.q} />
+      {/* All filters in one row on wide screens; two rows on medium, stacked on phones. */}
+      <Box
+        sx={{
+          display: "grid",
+          gap: 1.5,
+          alignItems: "center",
+          gridTemplateColumns: {
+            xs: "1fr",
+            sm: "repeat(2, minmax(0, 1fr))",
+            md: "repeat(4, minmax(0, 1fr))",
+            lg: filtered ? "repeat(7, minmax(0, 1fr)) auto" : "repeat(7, minmax(0, 1fr))",
+          },
+          "& > *": { minWidth: 0 },
+        }}
+      >
         <TextField
           name="account"
           label="Account"
@@ -172,7 +160,6 @@ export function RecordingFilters({ accounts, projects, values }) {
           select
           onChange={apply}
           slotProps={select}
-          sx={{ "&&": { flex: "1.4 1 170px" } }}
         >
           <MenuItem sx={option} value="">All accounts</MenuItem>
           {accounts.map((account) => (
@@ -194,7 +181,6 @@ export function RecordingFilters({ accounts, projects, values }) {
             apply();
           }}
           slotProps={searchable(setProjectQuery)}
-          sx={{ "&&": { flex: "1.4 1 170px" } }}
         >
           {searchRow(projectQuery, setProjectQuery, "Search projects")}
           <MenuItem sx={option} value="">All projects</MenuItem>
@@ -238,8 +224,8 @@ export function RecordingFilters({ accounts, projects, values }) {
             ))}
         </TextField>
 
-        <DateField key={`from-${values.from}`} name="from" label="From" defaultValue={values.from} onChange={apply} sx={{ flex: "1 1 165px" }} />
-        <DateField key={`to-${values.to}`} name="to" label="To" defaultValue={values.to} onChange={apply} sx={{ flex: "1 1 165px" }} />
+        <DateField key={`from-${values.from}`} name="from" label="From" defaultValue={values.from} onChange={apply} />
+        <DateField key={`to-${values.to}`} name="to" label="To" defaultValue={values.to} onChange={apply} />
 
         <TextField key={`status-${values.status}`} name="status" label="Status" defaultValue={values.status} size="small" select onChange={apply} slotProps={select}>
           <MenuItem sx={option} value="">Any status</MenuItem>
@@ -254,8 +240,6 @@ export function RecordingFilters({ accounts, projects, values }) {
           <MenuItem sx={option} value="title">Title (A to Z)</MenuItem>
         </TextField>
 
-        {/* Lets Enter in the search box apply at once. */}
-        <button type="submit" hidden />
         {filtered && (
           <LinkButton href="/dashboard" color="inherit" sx={{ height: 40, color: "text.secondary", flex: "0 0 auto" }}>
             Clear
