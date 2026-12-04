@@ -6,6 +6,7 @@ import Skeleton from "@mui/material/Skeleton";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import HistoryIcon from "@mui/icons-material/History";
 import ManageAccountsOutlinedIcon from "@mui/icons-material/ManageAccountsOutlined";
+import PeopleOutlinedIcon from "@mui/icons-material/PeopleOutlined";
 import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
 import { getCurrentUser } from "@/lib/auth";
 import { Brand } from "./brand";
@@ -18,6 +19,7 @@ const NAV = [
   { key: "recordings", label: "Recordings", href: "/dashboard", icon: VideoLibraryOutlinedIcon },
   { key: "projects", label: "Projects", href: "/projects", icon: FolderOutlinedIcon },
   { key: "accounts", label: "Fathom accounts", href: "/accounts", icon: ManageAccountsOutlinedIcon, adminOnly: true },
+  { key: "users", label: "Users", href: "/users", icon: PeopleOutlinedIcon, adminOnly: true },
   { key: "activity", label: "Activity", href: "/activity", icon: HistoryIcon, adminOnly: true },
 ];
 

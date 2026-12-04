@@ -14,6 +14,7 @@ import { hasThumbnail } from "../services/thumbnails.js";
 import { validateBody } from "../middleware/validate.js";
 import { loadProjects, MissingSchemaError, setRecordingProject } from "../services/projects.js";
 import { projects } from "./projects.js";
+import { users } from "./users.js";
 import { activityActors, listActivity, logActivity, MissingActivityTableError } from "../services/activity.js";
 
 // Every route added to this router requires a logged-in user.
@@ -87,6 +88,7 @@ const recordingAccess: RequestHandler = async (req, res, next) => {
 // still work: they use routes/public.ts, not these.)
 api.use("/connections", requireAdmin, connections);
 api.use("/projects", projects);
+api.use("/admin/users", requireAdmin, users);
 api.use("/recordings/:id/media", mediaLimit, recordingAccess, media);
 
 const PAGE_SIZE = 24;

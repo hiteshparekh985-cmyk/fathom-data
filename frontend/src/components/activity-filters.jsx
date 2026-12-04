@@ -18,6 +18,7 @@ const ACTIVITY_AREAS = [
   { value: "connection", label: "Fathom accounts" },
   { value: "invite", label: "Invite links" },
   { value: "project", label: "Projects and clients" },
+  { value: "user", label: "Users" },
   { value: "recording", label: "Recordings" },
   { value: "sync", label: "Syncs" },
   { value: "server", label: "Server errors" },

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { hardenCookie, supabaseConfig } from "@/lib/supabase/config";
 
 // Only for visitors who are not logged in; logged-in users are sent on.
-const PUBLIC_PATHS = ["/login", "/signup"];
+const PUBLIC_PATHS = ["/login"];
 
 // Open to everyone, logged in or not: the invite pages, and the address
 // Fathom sends people back to (the route itself checks who is arriving).
