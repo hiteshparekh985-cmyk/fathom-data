@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Alert from "@mui/material/Alert";
 import Autocomplete from "@mui/material/Autocomplete";
 import Avatar from "@mui/material/Avatar";
@@ -13,11 +13,14 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
-import InputAdornment from "@mui/material/InputAdornment";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
+import { DataTable } from "./data-table";
+import TableBody from "@mui/material/TableBody";
+import TableCell from "@mui/material/TableCell";
+import TableHead from "@mui/material/TableHead";
+import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
@@ -28,27 +31,20 @@ import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
-import SearchIcon from "@mui/icons-material/Search";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
-import { deleteProject, importProjects, saveMembers, saveProject } from "@/app/actions/projects";
+import { deleteProject, importProjects, previewImport, saveMembers, saveProject } from "@/app/actions/projects";
 import { hueOf, initialsOf } from "@/lib/people";
 import { PersonAvatar } from "./person-avatar";
 import { ProjectRequests } from "./project-requests";
 
-// Projects are shown as cards, laid out like the cards of the Fathom accounts page.
-const GRID = {
-  display: "grid",
-  gap: 2.5,
-  gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(3, 1fr)", xl: "repeat(4, 1fr)" },
-};
-// A client on a card: an outlined pill with the person's picture, big enough to read.
+// Projects are shown as a table, styled like the table of the Users page.
+// A client in a row: an outlined pill with the person's picture.
 const CLIENT_CHIP = {
-  position: "relative", // above the card's stretched link, so the pill takes its own clicks
   maxWidth: "100%",
-  height: 34,
-  fontSize: 15,
+  height: 28,
+  fontSize: 13.5,
   fontWeight: 500,
-  "&& .MuiChip-avatar": { width: 24, height: 24, marginLeft: "4px", marginRight: "-2px", color: "#fff", fontSize: 9.6 },
+  "&& .MuiChip-avatar": { width: 20, height: 20, marginLeft: "4px", marginRight: "-2px", color: "#fff", fontSize: 8.5 },
   "& .MuiChip-label": { px: 1.25 },
 };
 // The recordings page with this project chosen in its filters, and the client
@@ -88,8 +84,9 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
   const [removing, setRemoving] = useState(null);
   const [membersOf, setMembersOf] = useState(null); // { project, userIds } while the Members dialog is open
   const [message, setMessage] = useState(null); // { severity, text }
+  const [importing, setImporting] = useState(null); // { fileName, format, text, preview } while the import preview is open
   const [pending, startTransition] = useTransition();
-  const [search, setSearch] = useState("");
+  const search = useSearchParams().get("q") ?? "";
   const updateClient = (index, change) =>
     setEditing({ ...editing, clients: editing.clients.map((row, i) => (i === index ? { ...row, ...change } : row)) });
 
@@ -149,17 +146,26 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
     if (!file) return;
     const format = /\.tsv$|\.txt$/i.test(file.name) ? "tsv" : "csv";
     const text = await file.text();
+    // First a preview of what the file would change; nothing is saved yet.
     run(
-      () => importProjects(format, text),
-      ({ result }) =>
+      () => previewImport(format, text),
+      ({ preview }) => setImporting({ fileName: file.name, format, text, preview }),
+    );
+  };
+
+  const confirmImport = () =>
+    run(
+      () => importProjects(importing.format, importing.text),
+      ({ result }) => {
+        setImporting(null);
         setMessage({
           severity: "success",
           text: `Imported: ${result.projectsAdded} new projects, ${result.projectsUpdated} updated, ${result.clientsAdded} new clients${
             result.skippedRows ? `, ${result.skippedRows} rows skipped` : ""
           }.`,
-        }),
+        });
+      },
     );
-  };
 
   return (
     <Box>
@@ -207,161 +213,135 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
         </Paper>
       ) : (
         <>
-          <Stack direction="row" spacing={2} sx={{ mb: 2.5, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", rowGap: 1 }}>
-            <TextField
-              size="small"
-              placeholder="Search projects or clients"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              sx={{ width: { xs: "100%", sm: 340 } }}
-              slotProps={{
-                htmlInput: { "aria-label": "Search projects or clients" },
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" />
-                    </InputAdornment>
-                  ),
-                },
-              }}
-            />
+          {/* The search box is the global one in the top bar (?q= in the URL). */}
+          <Stack direction="row" spacing={2} sx={{ mb: 1.5, alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", rowGap: 1 }}>
             <Typography color="textSecondary" sx={{ fontSize: 14 }}>
               {shown.length === projects.length ? plural(projects.length, "project") : `${shown.length} of ${plural(projects.length, "project")}`} ·{" "}
               {plural(clientCount, "client")}
             </Typography>
           </Stack>
 
-          <Box sx={GRID}>
-            {shown.map((project) => (
-              <Paper key={project.id} variant="outlined" sx={{ borderRadius: 1.5, display: "flex", flexDirection: "column", minWidth: 0 }}>
-                {/* The whole upper part opens the project's recordings: the link on
-                    the name is stretched over it. A client's pill, drawn above
-                    that, opens the recordings of that client only. */}
-                <Box
-                  sx={{
-                    p: 2.5,
-                    flexGrow: 1,
-                    position: "relative",
-                    borderRadius: "inherit",
-                    borderBottomLeftRadius: 0,
-                    borderBottomRightRadius: 0,
-                    transition: "background-color 140ms",
-                    "&:hover": { bgcolor: "rgba(118, 118, 128, 0.06)" },
-                  }}
-                >
-                  <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-                    <Avatar
-                      aria-hidden="true"
-                      sx={{ width: 44, height: 44, fontSize: 15, fontWeight: 700, color: "#fff", bgcolor: `hsl(${hueOf(project.name)} 42% 40%)` }}
-                    >
-                      {projectInitials(project.name)}
-                    </Avatar>
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography
-                        noWrap
-                        title={project.name}
-                        component={Link}
-                        href={recordingsOf(project)}
-                        aria-label={`Recordings of ${project.name}`}
-                        sx={{
-                          display: "block",
-                          fontWeight: 600,
-                          color: "inherit",
-                          textDecoration: "none",
-                          "&::after": { content: '""', position: "absolute", inset: 0, borderRadius: "inherit" },
-                          "&:focus-visible": { outline: "none" },
-                          "&:focus-visible::after": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: -2 },
-                        }}
-                      >
-                        {project.name}
-                      </Typography>
-                      <Typography noWrap color="textSecondary" sx={{ fontSize: 14 }}>
-                        {plural(project.clients.length, "client")}
-                      </Typography>
-                      {requests.some((request) => request.project_id === project.id && request.status === "pending") && (
-                        <Chip size="small" color="warning" variant="outlined" label="Change waiting for approval" sx={{ mt: 0.75 }} />
-                      )}
-                    </Box>
-                  </Stack>
-
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", mt: 2 }}>
-                    {project.clients.length === 0 ? (
-                      <Typography color="textSecondary" sx={{ fontSize: 13.5, fontStyle: "italic", lineHeight: "32px" }}>
-                        No clients yet
-                      </Typography>
-                    ) : (
-                      project.clients.map((client) => (
-                        <Tooltip key={client.id} title={client.aliases.length > 0 ? `Also: ${client.aliases.join(", ")}` : ""}>
-                          <Chip
-                            variant="outlined"
-                            component={Link}
-                            href={recordingsOf(project, client)}
-                            clickable
-                            aria-label={`Recordings of ${client.name} in ${project.name}`}
-                            avatar={<PersonAvatar name={client.name} size={24} />}
-                            label={client.aliases.length > 0 ? `${client.name} +${client.aliases.length}` : client.name}
-                            sx={CLIENT_CHIP}
-                          />
-                        </Tooltip>
-                      ))
-                    )}
-                  </Stack>
-
-                  <Box sx={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 2, rowGap: 0.5, mt: 2, fontSize: 13 }}>
-                    <Typography color="textSecondary" sx={{ fontSize: 13 }}>
-                      Recordings
-                    </Typography>
-                    <Typography sx={{ fontSize: 13, fontWeight: 600, textAlign: "right" }}>
-                      {(project.recordings ?? 0).toLocaleString("en")}
-                    </Typography>
-                  </Box>
-                </Box>
-
-                {/* Managers get Edit only (as a request); Members and Delete stay admin-only. */}
-                {(canEdit || canRequest) && (<>
-                <Divider />
-                <Box sx={{ px: 2.5, py: 1.5, minHeight: 60, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-                  <Box sx={{ display: "flex", gap: 0.5, ml: -0.75 }}>
-                    <Button
-                      size="small"
-                      color="inherit"
-                      startIcon={<EditOutlinedIcon />}
-                      disabled={pending}
-                      aria-label={`Edit ${project.name}`}
-                      onClick={() => setEditing({ id: project.id, name: project.name, clients: toRows(project.clients) })}
-                      sx={{ color: "text.secondary" }}
-                    >
-                      Edit
-                    </Button>
-                    {canEdit && (
-                      <Button
-                        size="small"
-                        color="inherit"
-                        startIcon={<GroupOutlinedIcon />}
-                        disabled={pending}
-                        aria-label={`Members of ${project.name}`}
-                        onClick={() => setMembersOf({ project, userIds: project.members ?? [] })}
-                        sx={{ color: "text.secondary" }}
-                      >
-                        Members ({project.members?.length ?? 0})
-                      </Button>
-                    )}
-                  </Box>
-                  {canEdit && (
-                    <Button color="error" variant="outlined" size="small" disabled={pending} aria-label={`Delete ${project.name}`} onClick={() => setRemoving(project)}>
-                      Delete
-                    </Button>
+          <DataTable minWidth={720} maxHeight="calc(100dvh - 120px)">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Project</TableCell>
+                    <TableCell>Clients</TableCell>
+                    <TableCell align="right">Recordings</TableCell>
+                    {canEdit && <TableCell align="right">Members</TableCell>}
+                    {(canEdit || canRequest) && <TableCell align="right">Actions</TableCell>}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {shown.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={5} align="center" sx={{ py: 6, color: "text.secondary" }}>
+                        No project or client matches &quot;{search}&quot;.
+                      </TableCell>
+                    </TableRow>
                   )}
-                </Box>
-                </>)}
-              </Paper>
-            ))}
-          </Box>
-          {shown.length === 0 && (
-            <Typography color="textSecondary" sx={{ py: 6, textAlign: "center" }}>
-              No project or client matches &quot;{search}&quot;.
-            </Typography>
-          )}
+                  {shown.map((project) => (
+                    <TableRow key={project.id} hover>
+                      <TableCell sx={{ maxWidth: 360 }}>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
+                          <Avatar
+                            aria-hidden="true"
+                            sx={{ width: 36, height: 36, fontSize: 13, fontWeight: 700, color: "#fff", bgcolor: `hsl(${hueOf(project.name)} 42% 40%)` }}
+                          >
+                            {projectInitials(project.name)}
+                          </Avatar>
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography
+                              noWrap
+                              title={project.name}
+                              component={Link}
+                              href={recordingsOf(project)}
+                              aria-label={`Recordings of ${project.name}`}
+                              sx={{ display: "block", fontWeight: 600, fontSize: 14, color: "inherit", textDecoration: "none", "&:hover": { textDecoration: "underline" } }}
+                            >
+                              {project.name}
+                            </Typography>
+                            {requests.some((request) => request.project_id === project.id && request.status === "pending") && (
+                              <Chip size="small" color="warning" variant="outlined" label="Change waiting for approval" sx={{ mt: 0.5 }} />
+                            )}
+                          </Box>
+                        </Box>
+                      </TableCell>
+                      <TableCell>
+                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: "wrap" }}>
+                          {project.clients.length === 0 ? (
+                            <Typography color="textSecondary" sx={{ fontSize: 13.5, fontStyle: "italic" }}>
+                              No clients yet
+                            </Typography>
+                          ) : (
+                            project.clients.map((client) => (
+                              <Tooltip key={client.id} title={client.aliases.length > 0 ? `Also: ${client.aliases.join(", ")}` : ""}>
+                                <Chip
+                                  variant="outlined"
+                                  component={Link}
+                                  href={recordingsOf(project, client)}
+                                  clickable
+                                  aria-label={`Recordings of ${client.name} in ${project.name}`}
+                                  avatar={<PersonAvatar name={client.name} size={20} />}
+                                  label={client.aliases.length > 0 ? `${client.name} +${client.aliases.length}` : client.name}
+                                  sx={CLIENT_CHIP}
+                                />
+                              </Tooltip>
+                            ))
+                          )}
+                        </Stack>
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 600, fontSize: 14 }}>
+                        {(project.recordings ?? 0).toLocaleString("en")}
+                      </TableCell>
+                      {canEdit && (
+                        <TableCell align="right" sx={{ color: "text.secondary", fontSize: 14 }}>
+                          {project.members?.length ?? 0}
+                        </TableCell>
+                      )}
+                      {/* Managers get Edit only (as a request); Members and Delete stay admin-only. */}
+                      {(canEdit || canRequest) && (
+                        <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                          <Tooltip title="Edit">
+                            <span>
+                              <IconButton
+                                size="small"
+                                disabled={pending}
+                                aria-label={`Edit ${project.name}`}
+                                onClick={() => setEditing({ id: project.id, name: project.name, clients: toRows(project.clients) })}
+                              >
+                                <EditOutlinedIcon fontSize="small" />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                          {canEdit && (
+                            <Tooltip title="Members">
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  disabled={pending}
+                                  aria-label={`Members of ${project.name}`}
+                                  onClick={() => setMembersOf({ project, userIds: project.members ?? [] })}
+                                >
+                                  <GroupOutlinedIcon fontSize="small" />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          )}
+                          {canEdit && (
+                            <Tooltip title="Delete">
+                              <span>
+                                <IconButton size="small" color="error" disabled={pending} aria-label={`Delete ${project.name}`} onClick={() => setRemoving(project)}>
+                                  <DeleteOutlineIcon fontSize="small" />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          )}
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </DataTable>
         </>
       )}
 
@@ -548,6 +528,8 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
         </DialogActions>
       </Dialog>
 
+      <ImportPreviewDialog importing={importing} pending={pending} onClose={() => setImporting(null)} onConfirm={confirmImport} />
+
       <Dialog
         open={Boolean(removing)}
         onClose={(_event, reason) => reason !== "backdropClick" && !pending && setRemoving(null)}
@@ -608,5 +590,230 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
         </DialogActions>
       </Dialog>
     </Box>
+  );
+}
+
+// What an import would do, shown before anything is saved: totals on top,
+// then one row per client of the file, grouped by project. Import saves it all.
+const IMPORT_STATUS = {
+  new: { label: "New project", color: "success" },
+  updated: { label: "Updated", color: "info" },
+  unchanged: { label: "No change", color: "text" },
+};
+// A soft tinted pill or tile in one of the palette colors ("text" = grey).
+const tint = (color, alpha) =>
+  color === "text" ? `rgba(var(--mui-palette-text-primaryChannel) / ${alpha / 2})` : `rgba(var(--mui-palette-${color}-mainChannel) / ${alpha})`;
+const ink = (color) => (color === "text" ? "text.secondary" : `${color}.main`);
+const softPill = (color) => ({
+  display: "inline-flex",
+  alignItems: "center",
+  height: 24,
+  px: 1.25,
+  borderRadius: 999,
+  fontSize: 12.5,
+  fontWeight: 600,
+  whiteSpace: "nowrap",
+  color: ink(color),
+  bgcolor: tint(color, 0.14),
+});
+const PREVIEW_TABLE = {
+  tableLayout: "fixed",
+  minWidth: 640,
+  "& th": {
+    bgcolor: "background.paper",
+    backgroundImage: "linear-gradient(rgba(var(--mui-palette-text-primaryChannel) / 0.04), rgba(var(--mui-palette-text-primaryChannel) / 0.04))",
+    fontSize: 14,
+    fontWeight: 700,
+    color: "text.primary",
+    py: 1.5,
+    px: 2,
+  },
+  "& td": { fontSize: 14, py: 1.5, px: 2, height: 52, verticalAlign: "middle" },
+  // A stronger line where the next project starts.
+  "& tr.project-start > td": { borderTop: "2px solid", borderTopColor: "divider" },
+  "& tbody tr:first-of-type > td": { borderTop: 0 },
+};
+
+function StatTile({ value, label, color }) {
+  const muted = value === 0;
+  return (
+    <Box
+      sx={{
+        px: 2,
+        py: 1.5,
+        borderRadius: 1.5,
+        bgcolor: muted ? tint("text", 0.08) : tint(color, 0.12),
+        border: "1px solid",
+        borderColor: muted ? "divider" : tint(color, 0.28),
+      }}
+    >
+      <Typography sx={{ fontSize: 26, fontWeight: 700, lineHeight: 1.1, color: muted ? "text.disabled" : ink(color) }}>
+        {value.toLocaleString("en")}
+      </Typography>
+      <Typography sx={{ fontSize: 13, fontWeight: 500, color: muted ? "text.disabled" : "text.secondary", mt: 0.25 }}>{label}</Typography>
+    </Box>
+  );
+}
+
+function ImportPreviewDialog({ importing, pending, onClose, onConfirm }) {
+  const preview = importing?.preview;
+  const updated = preview ? preview.projects.filter((project) => project.status === "updated").length : 0;
+  const changes = preview ? preview.projectsAdded + updated : 0;
+  const note = !preview
+    ? ""
+    : changes === 0
+      ? "Everything in this file is already saved."
+      : [preview.projectsAdded && `${plural(preview.projectsAdded, "project")} will be added`, updated && `${plural(updated, "project")} updated`]
+          .filter(Boolean)
+          .join(", ") + ".";
+
+  return (
+    <Dialog open={Boolean(importing)} onClose={(_event, reason) => reason !== "backdropClick" && !pending && onClose()} fullWidth maxWidth="md">
+      <DialogTitle component="div" sx={{ display: "flex", alignItems: "center", gap: 1.5, pr: 1.5 }}>
+        <Box
+          aria-hidden
+          sx={{ width: 40, height: 40, borderRadius: 1.5, display: "grid", placeItems: "center", color: "primary.main", bgcolor: tint("primary", 0.14) }}
+        >
+          <UploadFileIcon fontSize="small" />
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography component="h2" sx={{ fontWeight: 600, fontSize: 18 }}>
+            Import preview
+          </Typography>
+          <Typography noWrap color="textSecondary" title={importing?.fileName} sx={{ fontSize: 13.5 }}>
+            {importing?.fileName}
+          </Typography>
+        </Box>
+        <IconButton aria-label="Close" onClick={onClose} disabled={pending} sx={{ alignSelf: "flex-start" }}>
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      </DialogTitle>
+
+      <DialogContent dividers sx={{ py: 2.5 }}>
+        {preview && (
+          <>
+            <Box sx={{ display: "grid", gap: 1.5, mb: 2.5, gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(4, 1fr)" } }}>
+              <StatTile value={preview.projectsAdded} label="New projects" color="success" />
+              <StatTile value={updated} label="Updated" color="info" />
+              <StatTile value={preview.clientsAdded} label="New clients" color="primary" />
+              <StatTile value={preview.skippedRows} label="Rows skipped" color="warning" />
+            </Box>
+
+            {preview.projects.length === 0 ? (
+              <Paper variant="outlined" sx={{ py: 5, px: 3, textAlign: "center", borderRadius: 1.5 }}>
+                <Typography sx={{ fontWeight: 600, mb: 0.5 }}>No projects found in this file</Typography>
+                <Typography color="textSecondary" sx={{ fontSize: 14 }}>
+                  Expected columns: Project, Client, Other spellings (separated by &quot;;&quot;).
+                </Typography>
+              </Paper>
+            ) : (
+              <DataTable minWidth={640} maxHeight="50vh" sx={PREVIEW_TABLE}>
+                    <colgroup>
+                      <col style={{ width: "32%" }} />
+                      <col style={{ width: "24%" }} />
+                      <col style={{ width: "28%" }} />
+                      <col style={{ width: "16%" }} />
+                    </colgroup>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Project</TableCell>
+                        <TableCell>Client</TableCell>
+                        <TableCell>Other spellings</TableCell>
+                        <TableCell align="right">Status</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {preview.projects.map((project) => {
+                        const status = IMPORT_STATUS[project.status];
+                        const rows = project.clients.length > 0 ? project.clients : [null];
+                        return rows.map((client, index) => (
+                          <TableRow key={`${project.name}-${client?.name ?? ""}`} className={index === 0 ? "project-start" : undefined}>
+                            {index === 0 && (
+                              <TableCell rowSpan={rows.length}>
+                                <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, minWidth: 0 }}>
+                                  <Avatar
+                                    aria-hidden="true"
+                                    sx={{ width: 30, height: 30, fontSize: 11.5, fontWeight: 700, color: "#fff", bgcolor: `hsl(${hueOf(project.name)} 42% 40%)` }}
+                                  >
+                                    {projectInitials(project.name)}
+                                  </Avatar>
+                                  <Typography noWrap title={project.name} sx={{ fontWeight: 600, fontSize: 14 }}>
+                                    {project.name}
+                                  </Typography>
+                                </Box>
+                              </TableCell>
+                            )}
+                            <TableCell>
+                              {client ? (
+                                <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
+                                  <PersonAvatar name={client.name} size={24} />
+                                  <Typography noWrap title={client.name} sx={{ fontSize: 14 }}>
+                                    {client.name}
+                                  </Typography>
+                                  {client.isNew && project.status !== "new" && (
+                                    <Box component="span" sx={{ ...softPill("success"), height: 20, px: 1, fontSize: 11.5 }}>
+                                      New
+                                    </Box>
+                                  )}
+                                </Box>
+                              ) : (
+                                <Typography component="span" color="textSecondary" sx={{ fontSize: 14, fontStyle: "italic" }}>
+                                  No client
+                                </Typography>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {client && client.aliases.length > 0 ? (
+                                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
+                                  {client.aliases.map((alias) => {
+                                    const fresh = !client.isNew && client.newAliases.includes(alias);
+                                    return (
+                                      <Chip
+                                        key={alias}
+                                        size="small"
+                                        variant="outlined"
+                                        color={fresh ? "success" : "default"}
+                                        label={alias}
+                                        title={fresh ? "New spelling" : undefined}
+                                        sx={{ height: 22, fontSize: 12.5 }}
+                                      />
+                                    );
+                                  })}
+                                </Box>
+                              ) : (
+                                <Typography component="span" sx={{ color: "text.disabled", fontSize: 14 }}>
+                                  -
+                                </Typography>
+                              )}
+                            </TableCell>
+                            {index === 0 && (
+                              <TableCell rowSpan={rows.length} align="right">
+                                <Box component="span" sx={softPill(status.color)}>
+                                  {status.label}
+                                </Box>
+                              </TableCell>
+                            )}
+                          </TableRow>
+                        ));
+                      })}
+                    </TableBody>
+                  </DataTable>
+            )}
+          </>
+        )}
+      </DialogContent>
+
+      <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>
+        <Typography color="textSecondary" sx={{ fontSize: 13.5, mr: "auto" }}>
+          {note} Nothing is saved until you click Import.
+        </Typography>
+        <Button color="inherit" onClick={onClose} disabled={pending}>
+          Cancel
+        </Button>
+        <Button variant="contained" onClick={onConfirm} disabled={pending || changes === 0} sx={{ minWidth: 140 }}>
+          {pending ? "Importing..." : changes === 0 ? "Nothing to import" : `Import ${plural(changes, "project")}`}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

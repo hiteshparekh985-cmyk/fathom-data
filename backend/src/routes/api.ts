@@ -66,7 +66,9 @@ const authEventLimit = rateLimit({
 });
 api.post("/activity/auth", authEventLimit, validateBody(authEvent), (req, res) => {
   const { id, email } = res.locals.user;
-  logActivity({ id, email }, `auth.${req.body.action}`);
+  // Only password changes are kept: sign-ins and sign-outs are too frequent
+  // to be worth the space (failed logins are logged elsewhere).
+  if (req.body.action === "password_changed") logActivity({ id, email }, "auth.password_changed");
   res.status(204).end();
 });
 
@@ -147,6 +149,9 @@ function dayStart(value: string, tzMinutes: number, addDays = 0): string {
 }
 
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
+// A value inside an .or() filter, in double quotes, so commas, dots or
+// brackets typed in a search cannot break the filter.
+const quoteFilter = (text: string) => `"${text.replace(/["\\]/g, "\\$&")}"`;
 
 api.get("/recordings", async (req, res) => {
   const parsed = listQuery.safeParse(req.query);
@@ -199,7 +204,20 @@ api.get("/recordings", async (req, res) => {
       ? query.ilike("recorded_by_email", escapeLike(selected.fathom_user_email))
       : query.eq("connection_id", selected.id);
   }
-  if (q) query = query.ilike("title", `%${escapeLike(q)}%`);
+  if (q) {
+    // The search matches what a card shows: the title, the people on the call
+    // (speakers, shown instead of placeholder titles), and the recordings of
+    // clients whose name or other spelling matches.
+    const like = quoteFilter(`%${escapeLike(q)}%`);
+    const needle = q.toLowerCase();
+    const clientIds = projectList
+      .flatMap((p) => p.clients)
+      .filter((c) => [c.name, ...c.aliases].some((name) => name.toLowerCase().includes(needle)))
+      .map((c) => c.id);
+    const terms = [`title.ilike.${like}`, `speakers_text.ilike.${like}`];
+    if (clientIds.length > 0) terms.push(`client_ids.ov.{${clientIds.join(",")}}`);
+    query = query.or(terms.join(","));
+  }
   if (from) query = query.gte("recording_start_time", dayStart(from, tz));
   if (to) query = query.lt("recording_start_time", dayStart(to, tz, 1));
 
@@ -348,27 +366,8 @@ api.put("/recordings/:id/project", requireAdmin, validateBody(projectChoice), as
   else if (outcome === "no_project") res.status(400).json({ error: "Invalid request" });
   else {
     res.status(204).end();
-    if (id.success) void logProjectChoice(res.locals.user, id.data, req.body.project_id);
   }
 });
-
-// Logs which project a recording was put in, with readable names.
-async function logProjectChoice(user: { id: string; email?: string }, recordingId: number, projectId: string | null) {
-  try {
-    const [recording, project] = await Promise.all([
-      supabase.from("recordings").select("title").eq("recording_id", recordingId).maybeSingle(),
-      projectId ? supabase.from("projects").select("name").eq("id", projectId).maybeSingle() : null,
-    ]);
-    logActivity(
-      user,
-      "recording.project_set",
-      { type: "recording", id: recordingId, label: recording.data?.title ?? null },
-      { project_id: projectId, project: project?.data?.name ?? null },
-    );
-  } catch (err) {
-    console.error("Logging the project choice failed:", err);
-  }
-}
 
 type Neighbor ={ recording_id: number; title: string | null; display_title: string | null } | null;
 

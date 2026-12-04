@@ -4,20 +4,29 @@ import NextLink, { useLinkStatus } from "next/link";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
+import Tooltip from "@mui/material/Tooltip";
+import useMediaQuery from "@mui/material/useMediaQuery";
 
-// One entry of the navigation bar. `icon` is an already rendered icon.
-// The current section sits in a tinted pill.
+// One entry of the navigation sidebar. `icon` is an already rendered icon.
+// The current section sits in a tinted row. Below md the sidebar is narrow:
+// only the icon shows, and its name appears as a tooltip.
 export function NavItem({ href, label, icon, selected }) {
+  const narrow = useMediaQuery((theme) => theme.breakpoints.down("md"));
   return (
+    <Tooltip title={narrow ? label : ""} placement="right">
     <ButtonBase
       component={NextLink}
       href={href}
+      aria-label={label}
       aria-current={selected ? "page" : undefined}
       sx={{
-        gap: 1,
-        height: 36,
-        px: { xs: 1.25, sm: 1.75 },
-        borderRadius: 999,
+        gap: 1.5,
+        height: 40,
+        width: "100%",
+        flexShrink: 0,
+        justifyContent: { xs: "center", md: "flex-start" },
+        px: { xs: 0, md: 1.5 },
+        borderRadius: "10px",
         fontSize: 14,
         fontWeight: selected ? 600 : 500,
         whiteSpace: "nowrap",
@@ -31,11 +40,11 @@ export function NavItem({ href, label, icon, selected }) {
       }}
     >
       <NavIcon icon={icon} />
-      {/* On phones only the current section shows its name, to fit the bar. */}
-      <Box component="span" sx={{ display: { xs: selected ? "inline" : "none", sm: "inline" } }}>
+      <Box component="span" sx={{ display: { xs: "none", md: "inline" } }}>
         {label}
       </Box>
     </ButtonBase>
+    </Tooltip>
   );
 }
 

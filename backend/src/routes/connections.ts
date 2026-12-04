@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { oauthConfig } from "../config/env.js";
-import { createInvite, createState, INVITE_TTL_MS, readInvite, verifyState } from "../lib/crypto.js";
+import { createInvite, createState, INVITE_TTL_MS, verifyState } from "../lib/crypto.js";
 import { authorizeUrl, exchangeCode, OAuthRejectedError } from "../lib/fathom-oauth.js";
 import { supabase } from "../lib/supabase.js";
 import { validateBody } from "../middleware/validate.js";
@@ -111,7 +111,6 @@ connections.post("/invites", (_req, res) => {
     return;
   }
   const invite = createInvite(res.locals.user.id);
-  logActivity(res.locals.user, "invite.created", { type: "invite", id: readInvite(invite)?.id ?? null });
   // Same site as the OAuth redirect URI: that is the frontend's public HTTPS address.
   const url = new URL(`/connect/${invite}`, oauthConfig.redirectUri).toString();
   res.status(201).json({ url, expiresAt: new Date(Date.now() + INVITE_TTL_MS).toISOString() });

@@ -60,7 +60,8 @@ export async function saveRuns(logs: RunLog[]): Promise<void> {
   // A quiet run that found nothing new is not worth a row every half hour.
   // Failures always are.
   const worth = logs.filter((log) => log.error || log.added > 0 || log.content > 0);
-  void logSyncActivity(worth);
+  // Only failed syncs go to the activity log; successful ones are in the sync history.
+  void logSyncActivity(worth.filter((log) => log.error));
   try {
     if (worth.length > 0) {
       const { error } = await supabase.from(TABLE).insert(
@@ -99,7 +100,7 @@ async function logSyncActivity(worth: RunLog[]): Promise<void> {
     for (const log of worth) {
       logActivity(
         null,
-        log.error ? "sync.failed" : "sync.finished",
+        "sync.failed",
         { type: "connection", id: log.connectionId, label: names.get(log.connectionId) ?? null },
         { checked: log.checked, new: log.added, content: log.content, ...(log.error ? { error: log.error } : {}) },
       );
