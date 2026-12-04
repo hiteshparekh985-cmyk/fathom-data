@@ -14,13 +14,10 @@ const loginSchema = z.object({
   password: z.string().min(1).max(72),
 });
 
-const signupSchema = z.object({
-  email: z.email("Enter a valid email address."),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters.")
-    .max(72, "Password must be at most 72 characters."),
-});
+const passwordRule = z
+  .string()
+  .min(8, "Password must be at least 8 characters.")
+  .max(72, "Password must be at most 72 characters.");
 
 function credentials(formData) {
   return {
@@ -39,36 +36,10 @@ export async function login(_prev, formData) {
   const { data, error } = await supabase.auth.signInWithPassword(parsed.data);
   if (error) {
     await logFailedLogin(parsed.data.email);
-    if (error.code === "email_not_confirmed") {
-      return { error: "Please confirm your email first. Check your inbox.", email: input.email };
-    }
     return { error: "Invalid email or password.", email: input.email };
   }
   await logAuthEvent("login", data.session?.access_token);
   redirect("/dashboard");
-}
-
-export async function signup(_prev, formData) {
-  const input = credentials(formData);
-  const parsed = signupSchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0].message, email: input.email };
-
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp(parsed.data);
-  if (error) {
-    let message = "Could not create the account. Please try again.";
-    if (error.code === "weak_password") message = "Please choose a stronger password.";
-    if (error.code === "over_email_send_rate_limit") message = "Too many attempts. Please try again later.";
-    return { error: message, email: input.email };
-  }
-
-  // Email confirmation is off in Supabase: the user is logged in right away.
-  // (With it on there is no session yet; Supabase's own logs have the signup.)
-  if (data.session) {
-    await logAuthEvent("signup", data.session.access_token);
-    redirect("/dashboard");
-  }
-  return { message: "Check your email to confirm your account, then log in.", email: "" };
 }
 
 export async function logout() {
@@ -83,7 +54,7 @@ export async function logout() {
 
 const passwordSchema = z.object({
   current: z.string().min(1).max(72),
-  password: signupSchema.shape.password,
+  password: passwordRule,
   confirm: z.string(),
 });
 

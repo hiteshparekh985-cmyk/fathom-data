@@ -1,13 +1,11 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import NextLink from "next/link";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import InputAdornment from "@mui/material/InputAdornment";
-import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
@@ -22,30 +20,9 @@ const FEATURES = [
   "Filter by account, date and status",
 ];
 
-const COPY = {
-  login: {
-    title: "Welcome back",
-    subtitle: "Log in to your account to continue.",
-    submit: "Log in",
-    switchText: "No account yet?",
-    switchLink: "Sign up",
-    switchHref: "/signup",
-  },
-  signup: {
-    title: "Create your account",
-    subtitle: "Enter your email and choose a password.",
-    submit: "Sign up",
-    switchText: "Already have an account?",
-    switchLink: "Log in",
-    switchHref: "/login",
-  },
-};
-
-export function AuthForm({ mode, action }) {
+export function AuthForm({ action }) {
   const [state, formAction, pending] = useActionState(action, {});
   const [showPassword, setShowPassword] = useState(false);
-  const copy = COPY[mode];
-  const isLogin = mode === "login";
 
   return (
     <Box sx={{ minHeight: "100dvh", display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
@@ -91,10 +68,10 @@ export function AuthForm({ mode, action }) {
           </Box>
 
           <Typography variant="h4" component="h1" sx={{ mb: 1 }}>
-            {copy.title}
+            Welcome back
           </Typography>
           <Typography color="textSecondary" sx={{ mb: 4 }}>
-            {copy.subtitle}
+            Log in to your account to continue.
           </Typography>
 
           <Stack component="form" action={formAction} spacing={2.5}>
@@ -111,12 +88,11 @@ export function AuthForm({ mode, action }) {
               name="password"
               label="Password"
               type={showPassword ? "text" : "password"}
-              autoComplete={isLogin ? "current-password" : "new-password"}
-              helperText={isLogin ? undefined : "At least 8 characters."}
+              autoComplete="current-password"
               required
               fullWidth
               slotProps={{
-                htmlInput: { minLength: isLogin ? undefined : 8, maxLength: 72 },
+                htmlInput: { maxLength: 72 },
                 input: {
                   endAdornment: (
                     <InputAdornment position="end">
@@ -134,19 +110,11 @@ export function AuthForm({ mode, action }) {
             />
 
             {state.error && <Alert severity="error">{state.error}</Alert>}
-            {state.message && <Alert severity="success">{state.message}</Alert>}
 
             <Button type="submit" variant="contained" size="large" loading={pending} fullWidth>
-              {copy.submit}
+              Log in
             </Button>
           </Stack>
-
-          <Typography color="textSecondary" sx={{ mt: 4, fontSize: 14 }}>
-            {copy.switchText}{" "}
-            <Link component={NextLink} href={copy.switchHref} underline="hover" sx={{ fontWeight: 600 }}>
-              {copy.switchLink}
-            </Link>
-          </Typography>
         </Box>
       </Box>
     </Box>
