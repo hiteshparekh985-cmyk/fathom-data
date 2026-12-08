@@ -12,6 +12,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { Brand } from "./brand";
 import { GlobalSearch } from "./global-search";
 import { NavItem } from "./nav-item";
+import { ThemeToggle } from "./theme-toggle";
 import { UserMenu } from "./user-menu";
 
 // Sidebar width: icons only below md, icon + label from md up.
@@ -101,6 +102,7 @@ export function AppShell({ children, active, maxWidth = "md" }) {
               <GlobalSearch />
             </Suspense>
           </Box>
+          <ThemeToggle />
           <Suspense fallback={<Skeleton variant="circular" width={34} height={34} />}>
             <UserBadge />
           </Suspense>
