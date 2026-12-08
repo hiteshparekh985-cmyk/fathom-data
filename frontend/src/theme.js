@@ -2,7 +2,7 @@
 
 import { createTheme } from "@mui/material/styles";
 
-// One theme for the whole app. Light and dark follow the visitor's system setting.
+// One theme for the whole app. Light/dark follows the system until the user picks one.
 //
 // The look follows Apple's iOS conventions: the grey "grouped" page background
 // with white cards on it, cards separated by a soft shadow instead of an
@@ -21,7 +21,7 @@ const glass = (theme) => ({
 });
 
 export const theme = createTheme({
-  cssVariables: true,
+  cssVariables: { colorSchemeSelector: "class" },
   colorSchemes: {
     light: {
       palette: {

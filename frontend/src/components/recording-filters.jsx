@@ -115,6 +115,9 @@ export function RecordingFilters({ accounts, projects, values }) {
   const apply = () => setTimeout(() => form.current?.requestSubmit(), 0);
 
   const chosenProject = projects.find((p) => p.id === project);
+  // The other way round: a chosen client narrows the projects to its own.
+  const clientProject = projects.find((p) => p.clients.some((c) => c.id === client));
+  const projectOptions = clientProject ? [clientProject] : projects;
   const clientOptions = chosenProject
     ? chosenProject.clients.map((c) => ({ id: c.id, label: c.name }))
     : projects.flatMap((p) => p.clients.map((c) => ({ id: c.id, label: `${c.name} (${p.name})` })));
@@ -185,17 +188,17 @@ export function RecordingFilters({ accounts, projects, values }) {
           {searchRow(projectQuery, setProjectQuery, "Search projects")}
           <MenuItem sx={option} value="">All projects</MenuItem>
           {/* The chosen one always stays in the list, so the field keeps showing it. */}
-          {projects
+          {projectOptions
             .filter((p) => p.id === project || matches(p.name, projectQuery))
             .map((p) => (
               <MenuItem key={p.id} value={p.id} sx={option}>
                 {p.name}
               </MenuItem>
             ))}
-          {(project === "unassigned" || matches("No project found", projectQuery)) && (
+          {(project === "unassigned" || (!clientProject && matches("No project found", projectQuery))) && (
             <MenuItem sx={option} value="unassigned">No project found</MenuItem>
           )}
-          {(project === "review" || matches("Needs review (two projects matched)", projectQuery)) && (
+          {(project === "review" || (!clientProject && matches("Needs review (two projects matched)", projectQuery))) && (
             <MenuItem sx={option} value="review">Needs review (two projects matched)</MenuItem>
           )}
         </TextField>
