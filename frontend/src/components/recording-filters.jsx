@@ -97,13 +97,12 @@ export function RecordingFilters({ accounts, projects, values }) {
     () => String(values.tz),
   );
   const form = useRef(null);
-  // Project and client are linked (the client list depends on the project), so
-  // they are kept here; the URL wins when it changes (e.g. "Clear").
+  // No project box, but a link from the Projects page can still carry a
+  // project; choosing a client drops it. The URL wins when it changes.
   const [project, setProject] = useState(values.project);
   const [client, setClient] = useState(values.client);
   const [seen, setSeen] = useState(values);
-  // What is typed in the search box of the project and of the client list.
-  const [projectQuery, setProjectQuery] = useState("");
+  // What is typed in the search box of the client list.
   const [clientQuery, setClientQuery] = useState("");
   if (seen.project !== values.project || seen.client !== values.client) {
     setSeen(values);
@@ -114,13 +113,7 @@ export function RecordingFilters({ accounts, projects, values }) {
   // After React has written the new value into the form.
   const apply = () => setTimeout(() => form.current?.requestSubmit(), 0);
 
-  const chosenProject = projects.find((p) => p.id === project);
-  // The other way round: a chosen client narrows the projects to its own.
-  const clientProject = projects.find((p) => p.clients.some((c) => c.id === client));
-  const projectOptions = clientProject ? [clientProject] : projects;
-  const clientOptions = chosenProject
-    ? chosenProject.clients.map((c) => ({ id: c.id, label: c.name }))
-    : projects.flatMap((p) => p.clients.map((c) => ({ id: c.id, label: `${c.name} (${p.name})` })));
+  const clientOptions = projects.flatMap((p) => p.clients.map((c) => ({ id: c.id, label: `${c.name} (${p.name})` })));
 
   const filtered = Boolean(
     values.q || values.account || values.from || values.to || values.status || values.project || values.client || values.sort !== "newest",
@@ -139,6 +132,7 @@ export function RecordingFilters({ accounts, projects, values }) {
       <input type="hidden" name="tz" value={tz} />
       {/* The text of the global search (top bar), kept when a filter changes. */}
       <input type="hidden" name="q" value={values.q} />
+      <input type="hidden" name="project" value={project} />
       {/* All filters in one row on wide screens; two rows on medium, stacked on phones. */}
       <Box
         sx={{
@@ -148,8 +142,8 @@ export function RecordingFilters({ accounts, projects, values }) {
           gridTemplateColumns: {
             xs: "1fr",
             sm: "repeat(2, minmax(0, 1fr))",
-            md: "repeat(4, minmax(0, 1fr))",
-            lg: filtered ? "repeat(7, minmax(0, 1fr)) auto" : "repeat(7, minmax(0, 1fr))",
+            md: "repeat(3, minmax(0, 1fr))",
+            lg: filtered ? "repeat(6, minmax(0, 1fr)) auto" : "repeat(6, minmax(0, 1fr))",
           },
           "& > *": { minWidth: 0 },
         }}
@@ -173,37 +167,6 @@ export function RecordingFilters({ accounts, projects, values }) {
         </TextField>
 
         <TextField
-          name="project"
-          label="Project"
-          value={project}
-          size="small"
-          select
-          onChange={(event) => {
-            setProject(event.target.value);
-            setClient("");
-            apply();
-          }}
-          slotProps={searchable(setProjectQuery)}
-        >
-          {searchRow(projectQuery, setProjectQuery, "Search projects")}
-          <MenuItem sx={option} value="">All projects</MenuItem>
-          {/* The chosen one always stays in the list, so the field keeps showing it. */}
-          {projectOptions
-            .filter((p) => p.id === project || matches(p.name, projectQuery))
-            .map((p) => (
-              <MenuItem key={p.id} value={p.id} sx={option}>
-                {p.name}
-              </MenuItem>
-            ))}
-          {(project === "unassigned" || (!clientProject && matches("No project found", projectQuery))) && (
-            <MenuItem sx={option} value="unassigned">No project found</MenuItem>
-          )}
-          {(project === "review" || (!clientProject && matches("Needs review (two projects matched)", projectQuery))) && (
-            <MenuItem sx={option} value="review">Needs review (two projects matched)</MenuItem>
-          )}
-        </TextField>
-
-        <TextField
           name="client"
           label="Client"
           value={client}
@@ -212,6 +175,7 @@ export function RecordingFilters({ accounts, projects, values }) {
           disabled={clientOptions.length === 0}
           onChange={(event) => {
             setClient(event.target.value);
+            setProject("");
             apply();
           }}
           slotProps={searchable(setClientQuery)}
