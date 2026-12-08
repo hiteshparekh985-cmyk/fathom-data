@@ -20,49 +20,45 @@ const FIELDS = [
 
 export function ChangePasswordForm() {
   const [state, formAction, pending] = useActionState(changePassword, {});
-  const [show, setShow] = useState(false);
+  const [show, setShow] = useState({});
 
   return (
     // The fields empty themselves after each attempt; passwords are never sent back.
     <Stack component="form" action={formAction} spacing={2.5}>
-      {FIELDS.map(({ name, label, autoComplete, helperText, minLength }, index) => (
+      {FIELDS.map(({ name, label, autoComplete, helperText, minLength }) => (
         <TextField
           key={name}
           name={name}
           label={label}
-          type={show ? "text" : "password"}
+          type={show[name] ? "text" : "password"}
           autoComplete={autoComplete}
           helperText={helperText}
           required
           fullWidth
           slotProps={{
             htmlInput: { minLength, maxLength: 72 },
-            input:
-              index === 0
-                ? {
-                    endAdornment: (
-                      <InputAdornment position="end">
-                        <IconButton
-                          aria-label={show ? "Hide passwords" : "Show passwords"}
-                          onClick={() => setShow((value) => !value)}
-                          edge="end"
-                        >
-                          {show ? <VisibilityOff /> : <Visibility />}
-                        </IconButton>
-                      </InputAdornment>
-                    ),
-                  }
-                : undefined,
+            input: {
+              endAdornment: (
+                <InputAdornment position="end">
+                  <IconButton
+                    aria-label={`${show[name] ? "Hide" : "Show"} ${label.toLowerCase()}`}
+                    onClick={() => setShow((value) => ({ ...value, [name]: !value[name] }))}
+                    edge="end"
+                  >
+                    {show[name] ? <VisibilityOff /> : <Visibility />}
+                  </IconButton>
+                </InputAdornment>
+              ),
+            },
           }}
         />
       ))}
 
       {state.error && <Alert severity="error">{state.error}</Alert>}
-      {state.message && <Alert severity="success">{state.message}</Alert>}
 
       <Stack direction="row" spacing={1.5} sx={{ justifyContent: "flex-end" }}>
         <LinkButton href="/dashboard" color="inherit" sx={{ color: "text.secondary" }}>
-          {state.message ? "Back to recordings" : "Cancel"}
+          Cancel
         </LinkButton>
         <Button type="submit" variant="contained" loading={pending}>
           Change password

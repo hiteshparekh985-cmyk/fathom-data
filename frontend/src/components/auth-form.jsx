@@ -20,7 +20,7 @@ const FEATURES = [
   "Filter by account, date and status",
 ];
 
-export function AuthForm({ action }) {
+export function AuthForm({ action, notice }) {
   const [state, formAction, pending] = useActionState(action, {});
   const [showPassword, setShowPassword] = useState(false);
 
@@ -109,6 +109,7 @@ export function AuthForm({ action }) {
               }}
             />
 
+            {notice && !state.error && <Alert severity="success">{notice}</Alert>}
             {state.error && <Alert severity="error">{state.error}</Alert>}
 
             <Button type="submit" variant="contained" size="large" loading={pending} fullWidth>

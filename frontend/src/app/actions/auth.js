@@ -60,7 +60,7 @@ const passwordSchema = z.object({
 
 // Changes the logged-in user's password. The current password is asked for
 // again, so an unattended, logged-in browser is not enough to take over the
-// account. Returns { error? , message? }.
+// account. Returns { error } or redirects to /login.
 export async function changePassword(_prev, formData) {
   const parsed = passwordSchema.safeParse({
     current: String(formData.get("current") ?? ""),
@@ -91,9 +91,9 @@ export async function changePassword(_prev, formData) {
     return { error: "Could not change the password. Please try again." };
   }
 
-  // Whoever was logged in elsewhere with the old password has to log in again.
-  await supabase.auth.signOut({ scope: "others" });
   const { data: now } = await supabase.auth.getSession();
   await logAuthEvent("password_changed", now.session?.access_token);
-  return { message: "Your password has been changed. Other devices have been logged out." };
+  // Everyone, including this browser, has to log in with the new password.
+  await supabase.auth.signOut({ scope: "global" });
+  redirect("/login?changed=1");
 }
