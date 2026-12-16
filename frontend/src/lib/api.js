@@ -2,7 +2,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { getAccessToken } from "./auth";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+const API_URL = process.env.NEXT_PUBLIC_API_URL; // from frontend/.env
 
 // Calls the Node backend as the logged-in user. Runs on the server only,
 // so the access token never reaches browser JavaScript.

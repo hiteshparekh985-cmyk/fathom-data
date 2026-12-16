@@ -1,8 +1,8 @@
 import { Router, type RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import { isAdmin, requireAdmin, requireAllowedEmail, requireAuth } from "../middleware/auth.js";
-import { canSee, mayOpenRecording, scopeOf, visible, type Scope } from "../services/access.js";
+import { isAdmin, isManager, requireAdmin, requireAllowedEmail, requireAuth, requireProjectEditor } from "../middleware/auth.js";
+import { canOpen, canSee, isUnsorted, mayOpenRecording, scopeOf, UNSORTED, visibleClients, type Scope } from "../services/access.js";
 import { memberCandidates } from "../services/members.js";
 import { supabase } from "../lib/supabase.js";
 import { isConfigured, loadConnections, toPublic } from "../services/connections.js";
@@ -138,8 +138,13 @@ const listQuery = z.object({
   // Project id, or the recordings without one: "unassigned" (nothing matched)
   // and "review" (two projects matched equally).
   project: emptyOr(z.union([z.uuid(), z.enum(["unassigned", "review"])])),
-  // Client id: recordings where this client was found.
-  client: emptyOr(z.uuid()),
+  // Client ids, comma separated (one name can exist in several projects):
+  // recordings where any of them was found.
+  client: z
+    .string()
+    .default("")
+    .transform((value) => (value === "" ? [] : value.split(",")))
+    .pipe(z.array(z.uuid()).max(50)),
 });
 
 // Start of a calendar day in the visitor's timezone, as a UTC instant.
@@ -195,7 +200,9 @@ api.get("/recordings", async (req, res) => {
   let query = supabase.from("recordings").select(LIST_COLUMNS, { count: "exact" });
   // Applied first and always: every other filter, the search and the total
   // count then only ever see recordings this user may see.
-  if (!scope.all) query = query.in("project_id", visible(scope));
+  // Managers may also list the unsorted ones, to help sort them.
+  const sorting = isManager(res.locals.user) && UNSORTED.includes(project);
+  if (!scope.all && !sorting) query = query.overlaps("client_ids", visibleClients(scope));
 
   if (selected) {
     // An account's recordings are the ones it recorded (Fathom's recorded_by).
@@ -221,9 +228,9 @@ api.get("/recordings", async (req, res) => {
   if (from) query = query.gte("recording_start_time", dayStart(from, tz));
   if (to) query = query.lt("recording_start_time", dayStart(to, tz, 1));
 
-  if (project === "unassigned" || project === "review") query = query.eq("project_status", project);
+  if (project === "unassigned" || project === "review") query = query.eq("project_status", project).or(NO_CLIENTS);
   else if (project) query = query.eq("project_id", project);
-  if (client) query = query.contains("client_ids", [client]);
+  if (client.length > 0) query = query.overlaps("client_ids", client);
 
   if (status === "complete") query = query.eq("has_transcript", true).eq("has_summary", true);
   if (status === "pending") query = query.is("content_synced_at", null);
@@ -285,7 +292,7 @@ api.get("/recordings/new", async (req, res) => {
       .from("recordings")
       .select("recording_id")
       .in("recording_id", fresh.map((arrival) => arrival.recordingId))
-      .in("project_id", visible(scope));
+      .overlaps("client_ids", visibleClients(scope));
     if (error) throw new Error(`Checking new recordings failed: ${error.message}`);
     const mine = new Set((data ?? []).map((row) => row.recording_id));
     fresh = fresh.filter((arrival) => mine.has(arrival.recordingId));
@@ -327,6 +334,37 @@ api.get("/recordings/new", async (req, res) => {
   res.json({ now, total: groups.reduce((sum, group) => sum + group.count, 0), groups });
 });
 
+// A recording with a client found is mapped (access follows the client), even
+// when two projects tied. Only the ones with no client at all need sorting.
+const NO_CLIENTS = "client_ids.is.null,client_ids.eq.{}";
+
+// The bell of admins and managers: recent recordings no client was found in.
+const UNSORTED_DAYS = 7;
+const UNSORTED_SHOWN = 20;
+api.get("/recordings/unsorted", requireProjectEditor, async (_req, res) => {
+  const since = new Date(Date.now() - UNSORTED_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const { data, count, error } = await supabase
+    .from("recordings")
+    .select("recording_id,title,recorded_by_name,speakers,recording_start_time", { count: "exact" })
+    .in("project_status", UNSORTED)
+    .or(NO_CLIENTS)
+    .gte("recording_start_time", since)
+    .order("recording_start_time", { ascending: false })
+    .limit(UNSORTED_SHOWN);
+  if (error) throw new Error(`Loading unsorted recordings failed: ${error.message}`);
+  const [scope, projectList, accounts] = await Promise.all([scopeOf(res.locals.user), loadProjects(), loadConnections()]);
+  const own = ownNames(accounts);
+  res.json({
+    total: count ?? 0,
+    items: (data ?? []).map((row) => {
+      const { recording_id, title, display_title, recording_start_time } = withDisplayTitle(row, own);
+      return { recording_id, title: display_title ?? title, recording_start_time };
+    }),
+    // A manager can sort only into their own projects (other names are confidential).
+    projects: projectList.filter((p) => canSee(scope, p.id)).map(({ id, name }) => ({ id, name })),
+  });
+});
+
 api.get("/recordings/:id", async (req, res) => {
   const id = z.coerce.number().int().positive().safeParse(req.params.id);
   if (!id.success) {
@@ -343,7 +381,7 @@ api.get("/recordings/:id", async (req, res) => {
   const scope = await scopeOf(res.locals.user);
   // Someone else's recording answers exactly like a missing one, so guessing
   // ids reveals nothing.
-  if (!data || !canSee(scope, data.project_id)) {
+  if (!data || !canOpen(res.locals.user, scope, data)) {
     res.status(404).json({ error: "Not found" });
     return;
   }
@@ -355,12 +393,26 @@ api.get("/recordings/:id", async (req, res) => {
 });
 
 // Chooses a recording's project by hand. project_id null hands it back to
-// automatic matching. Admins only: moving a recording into another project
-// would show it to that project's members.
+// automatic matching. Moving a recording into a project shows it to that
+// project's members, so admins may move any; managers may only put an
+// unsorted one into one of their own projects.
 const projectChoice = z.object({ project_id: z.uuid().nullable() });
 
-api.put("/recordings/:id/project", requireAdmin, validateBody(projectChoice), async (req, res) => {
+api.put("/recordings/:id/project", requireProjectEditor, validateBody(projectChoice), async (req, res) => {
   const id = z.coerce.number().int().positive().safeParse(req.params.id);
+  if (id.success && !isAdmin(res.locals.user)) {
+    const scope = await scopeOf(res.locals.user);
+    const { data, error } = await supabase
+      .from("recordings")
+      .select("project_id,project_status")
+      .eq("recording_id", id.data)
+      .maybeSingle();
+    if (error) throw new Error(`Loading recording failed: ${error.message}`);
+    if (!data || !isUnsorted(data) || !canSee(scope, req.body.project_id)) {
+      res.status(403).json({ error: "admin_only" });
+      return;
+    }
+  }
   const outcome = id.success ? await setRecordingProject(id.data, req.body.project_id) : "no_recording";
   if (outcome === "no_recording") res.status(404).json({ error: "Not found" });
   else if (outcome === "no_project") res.status(400).json({ error: "Invalid request" });
@@ -378,7 +430,7 @@ async function neighbors(startTime: string | null, own: string[], scope: Scope):
   if (!startTime) return { newer: null, older: null };
   const next = async (newer: boolean): Promise<Neighbor> => {
     let base = supabase.from("recordings").select("recording_id,title,recorded_by_name,speakers");
-    if (!scope.all) base = base.in("project_id", visible(scope));
+    if (!scope.all) base = base.overlaps("client_ids", visibleClients(scope));
     const { data, error } = await (newer ? base.gt("recording_start_time", startTime) : base.lt("recording_start_time", startTime))
       .order("recording_start_time", { ascending: newer })
       .limit(1)

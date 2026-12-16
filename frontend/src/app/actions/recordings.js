@@ -24,6 +24,13 @@ export async function getNewMeetings(since) {
   return result.unavailable ? null : result;
 }
 
+// Recent recordings without a project, for admins and managers:
+// { total, items, projects }. null when the backend could not be asked.
+export async function getUnsorted() {
+  const result = await call("/api/recordings/unsorted");
+  return result.unavailable ? null : result;
+}
+
 async function call(path, init) {
   try {
     return await api(path, init);
