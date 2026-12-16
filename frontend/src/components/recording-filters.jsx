@@ -113,7 +113,17 @@ export function RecordingFilters({ accounts, projects, values }) {
   // After React has written the new value into the form.
   const apply = () => setTimeout(() => form.current?.requestSubmit(), 0);
 
-  const clientOptions = projects.flatMap((p) => p.clients.map((c) => ({ id: c.id, label: `${c.name} (${p.name})` })));
+  // One entry per client name. Its value is every id of that name (one per
+  // project), comma separated, so the filter matches all of them.
+  const byName = new Map();
+  for (const c of projects.flatMap((p) => p.clients)) {
+    const key = c.name.trim().toLowerCase();
+    const entry = byName.get(key) ?? { id: "", label: c.name, ids: [] };
+    entry.ids.push(c.id);
+    entry.id = entry.ids.join(",");
+    byName.set(key, entry);
+  }
+  const clientOptions = [...byName.values()];
 
   const filtered = Boolean(
     values.q || values.account || values.from || values.to || values.status || values.project || values.client || values.sort !== "newest",

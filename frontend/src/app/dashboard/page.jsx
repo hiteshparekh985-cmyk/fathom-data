@@ -44,7 +44,7 @@ function readFilters(params) {
     to: DAY.test(text("to")) ? text("to") : "",
     status: STATUSES.includes(text("status")) ? text("status") : "",
     project: ID.test(text("project")) || ["unassigned", "review"].includes(text("project")) ? text("project") : "",
-    client: ID.test(text("client")) ? text("client") : "",
+    client: text("client").split(",").every((id) => ID.test(id)) ? text("client") : "",
     sort: SORTS.includes(text("sort")) ? text("sort") : "newest",
     tz: Number.isInteger(tz) && Math.abs(tz) <= 840 ? tz : 0,
     page: Math.max(1, Number.parseInt(text("page"), 10) || 1),

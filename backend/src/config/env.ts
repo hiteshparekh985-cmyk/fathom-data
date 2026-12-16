@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const schema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
-  PORT: z.coerce.number().int().positive().default(4000),
+  PORT: z.coerce.number().int().positive(),
   // Number of reverse proxies in front of the server (e.g. 1 on most hosts).
   // Needed so rate limiting sees the real client IP.
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),

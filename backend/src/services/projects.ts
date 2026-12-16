@@ -5,7 +5,7 @@ import { supabase } from "../lib/supabase.js";
 //
 // Matching uses names only:
 //  - strong: a client's name is a speaker, or an invited guest's name or email
-//  - weak:   the name is only said somewhere in the transcript
+//  - weak:   the name is only said in the transcript, at least MIN_MENTIONS times
 // One project per recording. Strong beats weak; a tie means "review" (someone
 // chooses); nothing found means "unassigned". A project chosen by hand
 // ("manual") is never changed by matching.
@@ -281,6 +281,7 @@ export function parseTable(text: string, delimiter: string): string[][] {
 // --- Matching recordings to projects ------------------------------------------
 
 const MIN_TERM_LENGTH = 3; // shorter names ("Al") would match far too much
+const MIN_MENTIONS = 5; // a passing mention is not a client meeting
 const PAGE = 50; // recordings per read; transcripts are large
 
 // Lower case, no accents, words separated by single spaces.
@@ -346,7 +347,8 @@ export function decide(row: MatchRow, all: Matcher[]): Decision {
     if (!strong) {
       text ??= spoken(row);
       const said = text;
-      if (!terms.some((term) => contains(said, term))) continue;
+      const mentions = terms.reduce((count, term) => count + ` ${said} `.split(` ${term} `).length - 1, 0);
+      if (mentions < MIN_MENTIONS) continue;
     }
     const score = found.get(client.project_id) ?? { strong: 0, weak: 0, clients: [] };
     if (strong) score.strong += 1;

@@ -177,12 +177,12 @@ async function Recording({ params }) {
               <Detail label="Project">{projects.find((p) => p.id === recording.project_id)?.name ?? "—"}</Detail>
             )}
             {admin && projects && recording.project_status && (
-              <Detail label="Project">
+              <Detail label="Client">
                 <ProjectPicker
                   recordingId={recording.recording_id}
                   projectId={recording.project_id ?? ""}
                   status={recording.project_status}
-                  clients={clientNames(projects, recording.client_ids)}
+                  clientIds={recording.client_ids ?? []}
                   projects={projects}
                 />
               </Detail>
@@ -347,7 +347,7 @@ function transcriptText(turns) {
     .join("\n\n");
 }
 
-// The transcript as a text file: what the call was and when, then who said what.
+// The transcript as a Markdown file: what the call was and when, then who said what.
 // null when there is nothing to save.
 function transcriptFile(recording, turns) {
   if (turns.length === 0) return null;
@@ -355,10 +355,14 @@ function transcriptFile(recording, turns) {
   const day = recording.recording_start_time ? new Date(recording.recording_start_time).toISOString().slice(0, 10) : "";
   // Characters Windows does not allow in file names are dropped.
   const safeTitle = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Recording";
-  const heading = [title, day, `Speakers: ${[...new Set(turns.map((turn) => turn.speaker))].join(", ")}`].filter(Boolean).join("\n");
+  const speakers = [...new Set(turns.map((turn) => turn.speaker))].join(", ");
+  const heading = [`# ${title}`, day && `**Date:** ${day}`, `**Speakers:** ${speakers}`].filter(Boolean).join("\n\n");
+  const body = turns
+    .map((turn) => `**${turn.speaker}**${turn.timestamp ? ` \`${turn.timestamp}\`` : ""}\n\n${turn.lines.map((line) => line.text).join(" ")}`)
+    .join("\n\n");
   return {
-    name: `${safeTitle}${day ? ` ${day}` : ""} transcript.txt`,
-    text: `${heading}\n\n${transcriptText(turns)}\n`.replace(/\n/g, "\r\n"),
+    name: `${safeTitle}${day ? ` ${day}` : ""} transcript.md`,
+    text: `${heading}\n\n---\n\n${body}\n`,
   };
 }
 

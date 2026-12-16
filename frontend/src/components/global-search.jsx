@@ -1,12 +1,16 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import CircularProgress from "@mui/material/CircularProgress";
 import InputAdornment from "@mui/material/InputAdornment";
 import TextField from "@mui/material/TextField";
 import SearchIcon from "@mui/icons-material/Search";
 
-const SEARCH_DELAY_MS = 500;
+// The server search waits until typing pauses this long.
+const SEARCH_DELAY_MS = 300;
+// These pages filter in the browser: no server trip needed.
+const INSTANT = ["/projects", "/users"];
 
 // Pages that read `?q=` from the URL, and what their search looks through.
 const PAGES = {
@@ -27,11 +31,18 @@ export function GlobalSearch() {
   const [value, setValue] = useState(searchable ? urlValue : "");
   const [seen, setSeen] = useState({ pathname, urlValue });
   const typing = useRef(null);
+  const [pending, startTransition] = useTransition();
+  // The text this box last searched for.
+  const [sent, setSent] = useState(urlValue);
 
   // The URL wins when it changes elsewhere (Clear, another page, back button).
   if (seen.pathname !== pathname || seen.urlValue !== urlValue) {
     setSeen({ pathname, urlValue });
-    setValue(searchable ? urlValue : "");
+    // Our own earlier search arriving must not overwrite newer typing.
+    if (seen.pathname !== pathname || urlValue !== sent) {
+      setValue(searchable ? urlValue : "");
+      setSent(urlValue);
+    }
   }
 
   const apply = (text) => {
@@ -43,7 +54,11 @@ export function GlobalSearch() {
     const target = searchable ? pathname : "/dashboard";
     if (!searchable && !text.trim()) return;
     const qs = query.toString();
-    router.replace(qs ? `${target}?${qs}` : target, { scroll: false });
+    setSent(text.trim().slice(0, 100));
+    const url = qs ? `${target}?${qs}` : target;
+    // Next.js picks this up in useSearchParams without asking the server.
+    if (INSTANT.includes(pathname)) window.history.replaceState(null, "", url);
+    else startTransition(() => router.replace(url, { scroll: false }));
   };
 
   return (
@@ -55,7 +70,8 @@ export function GlobalSearch() {
         const text = event.target.value;
         setValue(text);
         clearTimeout(typing.current);
-        typing.current = setTimeout(() => apply(text), SEARCH_DELAY_MS);
+        if (INSTANT.includes(pathname)) apply(text);
+        else typing.current = setTimeout(() => apply(text), SEARCH_DELAY_MS);
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") apply(value);
@@ -69,6 +85,7 @@ export function GlobalSearch() {
               <SearchIcon fontSize="small" />
             </InputAdornment>
           ),
+          endAdornment: pending && <CircularProgress size={16} aria-label="Searching" />,
         },
       }}
     />

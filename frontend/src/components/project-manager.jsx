@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Alert from "@mui/material/Alert";
@@ -59,6 +59,75 @@ const projectInitials = (name) => initialsOf(name.replace(/[^\p{L}\p{N}]+/gu, " 
 const FIELD_LABEL = { display: "block", fontWeight: 600, fontSize: 14, mb: 0.75 };
 const plural = (count, word) => `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
 
+// Shown on hovering a client: every project of that client.
+function ClientCard({ client, entries }) {
+  return (
+    <Box sx={{ width: 280 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, p: 1.5, borderBottom: 1, borderColor: "divider" }}>
+        <PersonAvatar name={client.name} size={32} />
+        <Box sx={{ minWidth: 0 }}>
+          <Typography noWrap sx={{ fontWeight: 600, fontSize: 14 }}>
+            {client.name}
+          </Typography>
+          <Typography color="textSecondary" sx={{ fontSize: 12.5 }}>
+            {plural(entries.length, "project")}
+          </Typography>
+          {client.aliases.length > 0 && (
+            <Typography color="textSecondary" sx={{ fontSize: 12.5 }}>
+              Also: {client.aliases.join(", ")}
+            </Typography>
+          )}
+        </Box>
+      </Box>
+      <Box sx={{ maxHeight: 220, overflowY: "auto", p: 0.75 }}>
+        {entries.map(({ project, client: own }) => (
+          <Box
+            key={project.id}
+            component={Link}
+            href={recordingsOf(project, own)}
+            sx={{
+              display: "flex",
+              justifyContent: "space-between",
+              gap: 1.5,
+              px: 1,
+              py: 0.75,
+              borderRadius: 1,
+              fontSize: 13.5,
+              color: "text.primary",
+              textDecoration: "none",
+              "&:hover": { bgcolor: "action.hover", color: "primary.main" },
+            }}
+          >
+            <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {project.name}
+            </Box>
+            <Box component="span" sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
+              {plural(project.recordings ?? 0, "recording")}
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+// Theme colours, so the box reads well in both light and dark.
+const CARD_SLOT = {
+  sx: { p: 0, maxWidth: "none", bgcolor: "background.paper", color: "text.primary", border: 1, borderColor: "divider", borderRadius: 1.5, boxShadow: 8 },
+};
+const clientKey = (name) => name.trim().toLowerCase();
+
+// Next.js keeps a left page hidden rather than closing it, so an open box would
+// still be open on Back. The cleanup runs when the page is hidden and closes it.
+function ClientTooltip({ children, ...props }) {
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => () => setOpen(false), []);
+  return (
+    <Tooltip {...props} open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)}>
+      {children}
+    </Tooltip>
+  );
+}
+
 // In the form each client is a row: name + other spellings typed as
 // "Oscar Sanchez, Osc". `key` only keeps React rows stable while editing.
 let nextKey = 0;
@@ -87,6 +156,26 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
   const [importing, setImporting] = useState(null); // { fileName, format, text, preview } while the import preview is open
   const [pending, startTransition] = useTransition();
   const search = useSearchParams().get("q") ?? "";
+  // The rows scroll inside the table, and that position is lost while the page
+  // is hidden: remember it and put it back.
+  const tableRef = useRef(null);
+  const scrollTop = useRef(0);
+  const hasRows = projects.length > 0;
+  useLayoutEffect(() => {
+    const box = tableRef.current;
+    if (!box) return;
+    box.scrollTop = scrollTop.current;
+    const remember = () => (scrollTop.current = box.scrollTop);
+    box.addEventListener("scroll", remember);
+    return () => box.removeEventListener("scroll", remember);
+  }, [hasRows]);
+  // A click in the Clients or Project cell opens the project's recordings.
+  const openRow = (event, project) => {
+    // Links and buttons keep their own action; clicks in the hover box are not row clicks.
+    if (!event.currentTarget.contains(event.target) || event.target.closest("a, button")) return;
+    if (event.ctrlKey || event.metaKey) window.open(recordingsOf(project), "_blank");
+    else router.push(recordingsOf(project));
+  };
   const updateClient = (index, change) =>
     setEditing({ ...editing, clients: editing.clients.map((row, i) => (i === index ? { ...row, ...change } : row)) });
 
@@ -97,6 +186,14 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
       )
     : projects;
   const clientCount = projects.reduce((sum, p) => sum + p.clients.length, 0);
+  // Each client name with every project it is in, for the hover box.
+  const byClient = new Map();
+  for (const project of projects) {
+    for (const client of project.clients) {
+      const key = clientKey(client.name);
+      byClient.set(key, [...(byClient.get(key) ?? []), { project, client }]);
+    }
+  }
 
   const run = (action, done) =>
     startTransition(async () => {
@@ -172,7 +269,7 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
       <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", mb: 3 }}>
         <Box>
           <Typography variant="h4" component="h1">
-            Projects
+            Clients
           </Typography>
           <Typography color="textSecondary">Recordings are matched to a project by its clients&apos; names.</Typography>
         </Box>
@@ -221,11 +318,11 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
             </Typography>
           </Stack>
 
-          <DataTable minWidth={720} maxHeight="calc(100dvh - 120px)">
+          <DataTable containerRef={tableRef} minWidth={720} maxHeight="calc(100dvh - 120px)">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Project</TableCell>
                     <TableCell>Clients</TableCell>
+                    <TableCell>Project</TableCell>
                     <TableCell align="right">Recordings</TableCell>
                     {canEdit && <TableCell align="right">Members</TableCell>}
                     {(canEdit || canRequest) && <TableCell align="right">Actions</TableCell>}
@@ -241,7 +338,35 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
                   )}
                   {shown.map((project) => (
                     <TableRow key={project.id} hover>
-                      <TableCell sx={{ maxWidth: 360 }}>
+                      <TableCell onClick={(event) => openRow(event, project)} sx={{ cursor: "pointer" }}>
+                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: "wrap" }}>
+                          {project.clients.length === 0 ? (
+                            <Typography color="textSecondary" sx={{ fontSize: 13.5, fontStyle: "italic" }}>
+                              No clients yet
+                            </Typography>
+                          ) : (
+                            project.clients.map((client) => (
+                              <ClientTooltip
+                                key={client.id}
+                                title={<ClientCard client={client} entries={byClient.get(clientKey(client.name))} />}
+                                slotProps={{ tooltip: CARD_SLOT }}
+                              >
+                                <Chip
+                                  variant="outlined"
+                                  component={Link}
+                                  href={recordingsOf(project, client)}
+                                  clickable
+                                  aria-label={`Recordings of ${client.name} in ${project.name}`}
+                                  avatar={<PersonAvatar name={client.name} size={20} />}
+                                  label={client.aliases.length > 0 ? `${client.name} +${client.aliases.length}` : client.name}
+                                  sx={CLIENT_CHIP}
+                                />
+                              </ClientTooltip>
+                            ))
+                          )}
+                        </Stack>
+                      </TableCell>
+                      <TableCell onClick={(event) => openRow(event, project)} sx={{ maxWidth: 360, cursor: "pointer" }}>
                         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
                           <Avatar
                             aria-hidden="true"
@@ -265,30 +390,6 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
                             )}
                           </Box>
                         </Box>
-                      </TableCell>
-                      <TableCell>
-                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: "wrap" }}>
-                          {project.clients.length === 0 ? (
-                            <Typography color="textSecondary" sx={{ fontSize: 13.5, fontStyle: "italic" }}>
-                              No clients yet
-                            </Typography>
-                          ) : (
-                            project.clients.map((client) => (
-                              <Tooltip key={client.id} title={client.aliases.length > 0 ? `Also: ${client.aliases.join(", ")}` : ""}>
-                                <Chip
-                                  variant="outlined"
-                                  component={Link}
-                                  href={recordingsOf(project, client)}
-                                  clickable
-                                  aria-label={`Recordings of ${client.name} in ${project.name}`}
-                                  avatar={<PersonAvatar name={client.name} size={20} />}
-                                  label={client.aliases.length > 0 ? `${client.name} +${client.aliases.length}` : client.name}
-                                  sx={CLIENT_CHIP}
-                                />
-                              </Tooltip>
-                            ))
-                          )}
-                        </Stack>
                       </TableCell>
                       <TableCell align="right" sx={{ fontWeight: 600, fontSize: 14 }}>
                         {(project.recordings ?? 0).toLocaleString("en")}
@@ -370,10 +471,10 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
           </Box>
           <Box sx={{ flex: 1 }}>
             <Typography component="h2" sx={{ fontWeight: 600, fontSize: 18 }}>
-              {editing?.id ? "Edit project" : "New project"}
+              {editing?.id ? "Edit client project" : "New client project"}
             </Typography>
             <Typography color="textSecondary" sx={{ fontSize: 13.5 }}>
-              Recordings where these clients speak or are invited go to this project.
+              Meetings are added to this project when a client attends, is invited, or is named often.
               {!canEdit && " An admin approves your changes before they are used."}
             </Typography>
           </Box>
@@ -383,27 +484,14 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
         </DialogTitle>
 
         <DialogContent dividers sx={{ py: 3 }}>
-          <Typography component="label" htmlFor="project-name" sx={FIELD_LABEL}>
-            Project name
-          </Typography>
-          <TextField
-            id="project-name"
-            fullWidth
-            placeholder="e.g. C-Chandler-Oscar"
-            value={editing?.name ?? ""}
-            onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-            slotProps={{ htmlInput: { maxLength: 120 } }}
-            autoFocus
-          />
-
-          <Stack direction="row" sx={{ alignItems: "baseline", justifyContent: "space-between", mt: 3.5 }}>
+          <Stack direction="row" sx={{ alignItems: "baseline", justifyContent: "space-between" }}>
             <Typography sx={FIELD_LABEL}>Clients</Typography>
             <Typography color="textSecondary" sx={{ fontSize: 12.5 }}>
               {plural(editing ? toClients(editing.clients).length : 0, "client")}
             </Typography>
           </Stack>
           <Typography color="textSecondary" sx={{ fontSize: 13, mb: 1.5 }}>
-            Add other spellings if Fathom may show the name differently, separated by commas.
+            Enter each name as it appears in meetings. Separate other names with commas.
           </Typography>
 
           <Stack spacing={1.25}>
@@ -411,7 +499,9 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
               <Stack key={row.key} direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" } }}>
                 <TextField
                   size="small"
-                  placeholder="Client name, e.g. Oscar"
+                  label="Client name"
+                  placeholder="e.g. Oscar"
+                  autoFocus={index === 0}
                   value={row.name}
                   onChange={(e) => updateClient(index, { name: e.target.value })}
                   slotProps={{ htmlInput: { maxLength: 120, "aria-label": `Client ${index + 1} name` } }}
@@ -419,10 +509,11 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
                 />
                 <TextField
                   size="small"
-                  placeholder="Other spellings, e.g. Oscar Sanchez"
+                  label="Other names used (optional)"
+                  placeholder="e.g. Oscar Sanchez, Osc"
                   value={row.aliases}
                   onChange={(e) => updateClient(index, { aliases: e.target.value })}
-                  slotProps={{ htmlInput: { "aria-label": `Client ${index + 1} other spellings` } }}
+                  slotProps={{ htmlInput: { "aria-label": `Client ${index + 1} other names` } }}
                   sx={{ flex: 1.3 }}
                 />
                 <Tooltip title="Remove client">
@@ -451,8 +542,20 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
             onClick={() => setEditing({ ...editing, clients: [...editing.clients, blankClient()] })}
             sx={{ mt: 1.5 }}
           >
-            Add client
+            Add another client
           </Button>
+
+          <Typography component="label" htmlFor="project-name" sx={{ ...FIELD_LABEL, mt: 3.5 }}>
+            Project name
+          </Typography>
+          <TextField
+            id="project-name"
+            fullWidth
+            placeholder="e.g. Website redesign"
+            value={editing?.name ?? ""}
+            onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+            slotProps={{ htmlInput: { maxLength: 120 } }}
+          />
         </DialogContent>
 
         <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>

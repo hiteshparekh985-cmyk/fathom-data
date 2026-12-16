@@ -18,6 +18,7 @@ export const getCurrentUser = cache(async () => {
     id: data.claims.sub,
     email: String(data.claims.email ?? ""),
     admin: data.claims.app_metadata?.role === "admin",
+    manager: data.claims.app_metadata?.role === "manager",
   };
 });
 

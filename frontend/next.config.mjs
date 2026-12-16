@@ -1,5 +1,7 @@
 const isDev = process.env.NODE_ENV === "development";
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+// Set in frontend/.env (Next.js loads it before this file runs).
+const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+if (!apiUrl) throw new Error("NEXT_PUBLIC_API_URL is missing in frontend/.env");
 
 // The browser may only load code from this site and only call our own API.
 const csp = [

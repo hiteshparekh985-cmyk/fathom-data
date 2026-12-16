@@ -13,6 +13,7 @@ import { Brand } from "./brand";
 import { GlobalSearch } from "./global-search";
 import { NavItem } from "./nav-item";
 import { ThemeToggle } from "./theme-toggle";
+import { UnsortedBell } from "./unsorted-bell";
 import { UserMenu } from "./user-menu";
 
 // Sidebar width: icons only below md, icon + label from md up.
@@ -21,7 +22,7 @@ const TOPBAR_HEIGHT = 64;
 
 const NAV = [
   { key: "recordings", label: "Recordings", href: "/dashboard", icon: VideoLibraryOutlinedIcon },
-  { key: "projects", label: "Projects", href: "/projects", icon: FolderOutlinedIcon },
+  { key: "projects", label: "Client-Projects", href: "/projects", icon: FolderOutlinedIcon },
   { key: "accounts", label: "Fathom accounts", href: "/accounts", icon: ManageAccountsOutlinedIcon, adminOnly: true },
   { key: "users", label: "Users", href: "/users", icon: PeopleOutlinedIcon, adminOnly: true },
   { key: "activity", label: "Activity", href: "/activity", icon: HistoryIcon, adminOnly: true },
@@ -102,6 +103,9 @@ export function AppShell({ children, active, maxWidth = "md" }) {
               <GlobalSearch />
             </Suspense>
           </Box>
+          <Suspense fallback={null}>
+            <SortingBell />
+          </Suspense>
           <ThemeToggle />
           <Suspense fallback={<Skeleton variant="circular" width={34} height={34} />}>
             <UserBadge />
@@ -123,6 +127,11 @@ async function NavItems({ active, withAdmin }) {
   return NAV.filter((item) => !item.adminOnly || admin).map(({ key, label, href, icon: Icon }) => (
     <NavItem key={key} href={href} label={label} icon={<Icon sx={{ fontSize: 19 }} />} selected={key === active} />
   ));
+}
+
+async function SortingBell() {
+  const { admin, manager } = await getCurrentUser();
+  return admin || manager ? <UnsortedBell /> : null;
 }
 
 async function UserBadge() {

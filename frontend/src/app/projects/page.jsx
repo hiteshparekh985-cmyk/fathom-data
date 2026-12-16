@@ -6,7 +6,7 @@ import { MigrationNotice } from "@/components/migration-notice";
 import { ProjectManager } from "@/components/project-manager";
 import { api, isApiError, isNetworkError } from "@/lib/api";
 
-export const metadata = { title: "Projects" };
+export const metadata = { title: "Clients" };
 
 export default function ProjectsPage() {
   return (

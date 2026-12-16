@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
+import Tooltip from "@mui/material/Tooltip";
 import CheckIcon from "@mui/icons-material/Check";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
@@ -29,10 +30,9 @@ async function copy(text) {
   }
 }
 
-// Saves text as a .txt file through the browser's own download.
+// Saves text as a file (Markdown) through the browser's own download.
 function download(name, text) {
-  // The byte-order mark makes Windows Notepad read names and accents correctly.
-  const url = URL.createObjectURL(new Blob(["\uFEFF", text], { type: "text/plain;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -113,28 +113,38 @@ export function ContentTabs({ tabs }) {
           ))}
         </Tabs>
         {active.download && (
-          <Button
-            size="small"
-            variant="outlined"
-            color="inherit"
-            startIcon={<DownloadRoundedIcon />}
-            onClick={() => download(active.download.name, active.download.text)}
-            sx={{ flexShrink: 0, ml: "auto", color: "text.secondary" }}
-          >
-            Download TXT
-          </Button>
+          <Tooltip title="Download MD">
+            <IconButton
+              size="small"
+              aria-label="Download MD"
+              onClick={() => download(active.download.name, active.download.text)}
+              sx={{ flexShrink: 0, ml: "auto", color: "text.secondary", borderRadius: 1.5, "&:hover": { color: "text.primary" } }}
+            >
+              <DownloadRoundedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         )}
         {active.copyText && (
-          <Button
-            size="small"
-            variant="outlined"
-            color={copied === "failed" ? "error" : "inherit"}
-            startIcon={copied === "copied" ? <CheckIcon /> : <ContentCopyIcon />}
-            onClick={async () => setCopied((await copy(active.copyText)) ? "copied" : "failed")}
-            sx={{ flexShrink: 0, ml: active.download ? 0 : "auto", color: copied === "failed" ? undefined : "text.secondary" }}
-          >
-            <span role="status">{copied === "copied" ? "Copied" : copied === "failed" ? "Could not copy" : "Copy"}</span>
-          </Button>
+          <Tooltip title={copied === "copied" ? "Copied" : copied === "failed" ? "Could not copy" : "Copy"}>
+            <IconButton
+              size="small"
+              aria-label="Copy"
+              color={copied === "failed" ? "error" : "inherit"}
+              onClick={async () => setCopied((await copy(active.copyText)) ? "copied" : "failed")}
+              sx={{
+                flexShrink: 0,
+                ml: active.download ? 0 : "auto",
+                color: copied === "failed" ? undefined : "text.secondary",
+                borderRadius: 1.5,
+                "&:hover": { color: copied === "failed" ? undefined : "text.primary" },
+              }}
+            >
+              {copied === "copied" ? <CheckIcon fontSize="small" /> : <ContentCopyIcon fontSize="small" />}
+              <span role="status" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>
+                {copied === "copied" ? "Copied" : copied === "failed" ? "Could not copy" : ""}
+              </span>
+            </IconButton>
+          </Tooltip>
         )}
       </Box>
       <Box role="tabpanel" id={`panel-${active.key}`} aria-labelledby={`tab-${active.key}`} sx={{ p: { xs: 2.5, sm: 3.5 } }}>
