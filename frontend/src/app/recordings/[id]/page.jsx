@@ -221,17 +221,9 @@ function Neighbors({ newer, older }) {
         startIcon={end ? undefined : icon}
         endIcon={end ? icon : undefined}
         title={recording.display_title || recording.title || "Untitled recording"}
-        sx={{ minWidth: 0, maxWidth: { xs: "48%", sm: 340 }, color: "text.secondary", bgcolor: "background.paper" }}
+        sx={{ color: "text.primary", bgcolor: "background.paper" }}
       >
-        <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          <Box component="span" sx={{ fontWeight: 600, color: "text.primary" }}>
-            {label}
-          </Box>
-          <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
-            {" · "}
-            {recording.display_title || recording.title || "Untitled recording"}
-          </Box>
-        </Box>
+        {label}
       </LinkButton>
     ) : (
       <span />
