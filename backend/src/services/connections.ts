@@ -132,12 +132,33 @@ function fromTokenSet(set: TokenSet): Tokens {
   return { access: set.accessToken, refresh: set.refreshToken, expiresAt: Date.parse(set.expiresAt) };
 }
 
+// Tokens another server (they share the database) has saved since ours were
+// read, or null.
+async function newerTokens(connectionId: string, tokens: Tokens): Promise<Tokens | null> {
+  const saved = await loadConnection(connectionId);
+  if (!saved?.access_token || !saved.refresh_token) return null;
+  const refresh = decrypt(saved.refresh_token);
+  if (refresh === tokens.refresh) return null;
+  return { access: decrypt(saved.access_token), refresh, expiresAt: Date.parse(saved.expires_at ?? "") || 0 };
+}
+
 async function refresh(connectionId: string, tokens: Tokens): Promise<void> {
+  const newer = await newerTokens(connectionId, tokens);
+  if (newer) {
+    Object.assign(tokens, newer);
+    if (tokens.expiresAt - REFRESH_EARLY_MS > Date.now()) return; // still valid: no renewal needed
+  }
   let next: Tokens;
   try {
     next = fromTokenSet(await refreshTokens(tokens.refresh));
   } catch (err) {
     if (err instanceof OAuthRejectedError) {
+      // The other server may have renewed it a moment ago.
+      const latest = await newerTokens(connectionId, tokens);
+      if (latest) {
+        Object.assign(tokens, latest);
+        return;
+      }
       await setStatus(connectionId, "expired");
       throw new ConnectionExpiredError("Fathom no longer accepts this connection; it must be reconnected");
     }
