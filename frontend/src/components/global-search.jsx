@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import CircularProgress from "@mui/material/CircularProgress";
 import InputAdornment from "@mui/material/InputAdornment";
@@ -45,6 +45,20 @@ export function GlobalSearch() {
     }
   }
 
+  // "/" jumps to the search box.
+  const input = useRef(null);
+  useEffect(() => {
+    const focusSearch = (event) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+      // Not while typing somewhere, or with a menu or dialog open.
+      if (event.target.closest?.("input, textarea, [contenteditable], .MuiModal-root")) return;
+      event.preventDefault();
+      input.current?.focus();
+    };
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, []);
+
   const apply = (text) => {
     clearTimeout(typing.current);
     const query = new URLSearchParams(searchable ? params : undefined);
@@ -64,6 +78,7 @@ export function GlobalSearch() {
   return (
     <TextField
       size="small"
+      inputRef={input}
       value={value}
       placeholder={PAGES[pathname] ?? PAGES["/dashboard"]}
       onChange={(event) => {

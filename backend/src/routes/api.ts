@@ -137,7 +137,7 @@ const listQuery = z.object({
   sort: z.enum(["newest", "oldest", "title"]).default("newest"),
   // Project id, or the recordings without one: "unassigned" (nothing matched)
   // and "review" (two projects matched equally).
-  project: emptyOr(z.union([z.uuid(), z.enum(["unassigned", "review"])])),
+  project: emptyOr(z.union([z.uuid(), z.enum(["unassigned", "review", "none"])])),
   // Client ids, comma separated (one name can exist in several projects):
   // recordings where any of them was found.
   client: z
@@ -201,7 +201,7 @@ api.get("/recordings", async (req, res) => {
   // Applied first and always: every other filter, the search and the total
   // count then only ever see recordings this user may see.
   // Managers may also list the unsorted ones, to help sort them.
-  const sorting = isManager(res.locals.user) && UNSORTED.includes(project);
+  const sorting = isManager(res.locals.user) && (UNSORTED.includes(project) || project === "none");
   if (!scope.all && !sorting) query = query.overlaps("client_ids", visibleClients(scope));
 
   if (selected) {
@@ -228,7 +228,9 @@ api.get("/recordings", async (req, res) => {
   if (from) query = query.gte("recording_start_time", dayStart(from, tz));
   if (to) query = query.lt("recording_start_time", dayStart(to, tz, 1));
 
-  if (project === "unassigned" || project === "review") query = query.eq("project_status", project).or(NO_CLIENTS);
+  // "none": marked by hand as having no client.
+  if (project === "none") query = query.eq("project_status", "manual").is("project_id", null);
+  else if (project === "unassigned" || project === "review") query = query.eq("project_status", project).or(NO_CLIENTS);
   else if (project) query = query.eq("project_id", project);
   if (client.length > 0) query = query.overlaps("client_ids", client);
 
@@ -238,32 +240,49 @@ api.get("/recordings", async (req, res) => {
     query = query.not("content_synced_at", "is", null).or("has_transcript.eq.false,has_summary.eq.false");
   }
 
-  query =
-    sort === "title"
-      ? query.order("title", { ascending: true, nullsFirst: false })
-      : query.order("recording_start_time", { ascending: sort === "oldest", nullsFirst: false });
-  // A stable second key keeps pages from overlapping when two rows tie.
-  query = query.order("recording_id", { ascending: false });
-
+  // "Title" sorts by the name on the card, which is worked out here, so every
+  // match is read and then one page is cut out.
+  const byTitle = sort === "title";
   const start = (page - 1) * PAGE_SIZE;
-  const { data, count, error } = await query.range(start, start + PAGE_SIZE - 1);
-  if (error) {
-    if (MISSING_SCHEMA_CODES.includes(error.code)) {
-      res.status(503).json({ error: "migration_required" });
-      return;
+  // A stable second key keeps pages from overlapping when two rows tie.
+  query = query
+    .order("recording_start_time", { ascending: sort === "oldest", nullsFirst: false })
+    .order("recording_id", { ascending: false });
+
+  type ListRow = {
+    recording_id: number;
+    title: string | null;
+    meeting_title: string | null;
+    recorded_by_name: string | null;
+    speakers: unknown;
+  };
+  const rows: ListRow[] = [];
+  let total = 0;
+  for (;;) {
+    const from = byTitle ? rows.length : start;
+    const { data, count, error } = await query.range(from, from + (byTitle ? 1000 : PAGE_SIZE) - 1);
+    if (error) {
+      if (MISSING_SCHEMA_CODES.includes(error.code)) {
+        res.status(503).json({ error: "migration_required" });
+        return;
+      }
+      throw new Error(`Listing recordings failed: ${error.message}`);
     }
-    throw new Error(`Listing recordings failed: ${error.message}`);
+    rows.push(...(data as unknown as ListRow[]));
+    total = count ?? 0;
+    if (!byTitle || data.length === 0 || rows.length >= total) break;
   }
 
   const own = ownNames(accounts);
-  type ListRow = { recording_id: number; title: string | null; recorded_by_name: string | null; speakers: unknown };
+  let items = rows.map((row) => withDisplayTitle(row, own));
+  if (byTitle) {
+    const shown = (row: (typeof items)[number]) => row.display_title || row.title || row.meeting_title || "";
+    items = items.sort((a, b) => shown(a).localeCompare(shown(b))).slice(start, start + PAGE_SIZE);
+  }
   res.json({
     // has_thumbnail: a cover image is stored, so the card can show it straight away.
-    items: (data as unknown as ListRow[]).map((row) => ({
-      ...withDisplayTitle(row, own),
-      has_thumbnail: hasThumbnail(row.recording_id),
-    })),
-    total: count ?? 0,
+    items: items.map((row) => ({ ...row, has_thumbnail: hasThumbnail(row.recording_id) })),
+    total,
     page,
     pageSize: PAGE_SIZE,
     accounts: accounts.map(toPublic),
@@ -361,8 +380,23 @@ api.get("/recordings/unsorted", requireProjectEditor, async (_req, res) => {
       return { recording_id, title: display_title ?? title, recording_start_time };
     }),
     // A manager can sort only into their own projects (other names are confidential).
-    projects: projectList.filter((p) => canSee(scope, p.id)).map(({ id, name }) => ({ id, name })),
+    projects: projectList.filter((p) => canSee(scope, p.id)).map(({ id, name, clients }) => ({
+      id,
+      name,
+      clients: clients.map((client) => ({ id: client.id, name: client.name })),
+    })),
   });
+});
+
+// Every recording with no client, counted for the sidebar.
+api.get("/recordings/unmapped-count", requireProjectEditor, async (_req, res) => {
+  const { count, error } = await supabase
+    .from("recordings")
+    .select("recording_id", { count: "exact", head: true })
+    .eq("project_status", "unassigned")
+    .or(NO_CLIENTS);
+  if (error) throw new Error(`Counting unmapped recordings failed: ${error.message}`);
+  res.json({ total: count ?? 0 });
 });
 
 api.get("/recordings/:id", async (req, res) => {
@@ -396,7 +430,16 @@ api.get("/recordings/:id", async (req, res) => {
 // automatic matching. Moving a recording into a project shows it to that
 // project's members, so admins may move any; managers may only put an
 // unsorted one into one of their own projects.
-const projectChoice = z.object({ project_id: z.uuid().nullable() });
+const projectChoice = z.object({
+  project_id: z.uuid().nullable(),
+  client_id: z.uuid().nullable().optional(),
+  no_client: z.boolean().optional(),
+});
+
+// A manager's own recent mappings, so that Undo works. Kept in memory: after a
+// restart, only an admin can change them.
+const UNDO_MS = 2 * 60 * 1000;
+const mappedBy = new Map<number, { userId: string; until: number }>();
 
 api.put("/recordings/:id/project", requireProjectEditor, validateBody(projectChoice), async (req, res) => {
   const id = z.coerce.number().int().positive().safeParse(req.params.id);
@@ -408,15 +451,27 @@ api.put("/recordings/:id/project", requireProjectEditor, validateBody(projectCho
       .eq("recording_id", id.data)
       .maybeSingle();
     if (error) throw new Error(`Loading recording failed: ${error.message}`);
-    if (!data || !isUnsorted(data) || !canSee(scope, req.body.project_id)) {
+    // Without a project (automatic, or no client) any unsorted call may be changed.
+    const allowed = req.body.project_id ? canSee(scope, req.body.project_id) : true;
+    const mine = mappedBy.get(id.data);
+    // Undo only: it takes the project away again, never gives another one.
+    const undoing = !req.body.project_id && mine !== undefined && mine.userId === res.locals.user.id && mine.until > Date.now();
+    if (!data || (!undoing && (!isUnsorted(data) || !allowed))) {
       res.status(403).json({ error: "admin_only" });
       return;
     }
   }
-  const outcome = id.success ? await setRecordingProject(id.data, req.body.project_id) : "no_recording";
+  const outcome = id.success
+    ? await setRecordingProject(id.data, req.body.project_id, req.body.client_id ?? null, req.body.no_client ?? false)
+    : "no_recording";
   if (outcome === "no_recording") res.status(404).json({ error: "Not found" });
-  else if (outcome === "no_project") res.status(400).json({ error: "Invalid request" });
+  else if (outcome === "no_project" || outcome === "no_client") res.status(400).json({ error: "Invalid request" });
   else {
+    // Any later change ends the earlier Undo, so a manager cannot undo an admin's choice.
+    mappedBy.delete(id.data!);
+    if (!isAdmin(res.locals.user) && req.body.project_id) {
+      mappedBy.set(id.data!, { userId: res.locals.user.id, until: Date.now() + UNDO_MS });
+    }
     res.status(204).end();
   }
 });

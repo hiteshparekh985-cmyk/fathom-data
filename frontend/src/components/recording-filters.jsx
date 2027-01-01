@@ -1,8 +1,10 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore, useTransition } from "react";
 import Form from "next/form";
+import { useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import ListSubheader from "@mui/material/ListSubheader";
 import MenuItem from "@mui/material/MenuItem";
 import InputAdornment from "@mui/material/InputAdornment";
@@ -10,7 +12,6 @@ import Paper from "@mui/material/Paper";
 import TextField from "@mui/material/TextField";
 import SearchIcon from "@mui/icons-material/Search";
 import { DateField } from "./date-field";
-import { LinkButton } from "./link-button";
 import { FilterProgress } from "./filter-progress";
 
 const shrink = { inputLabel: { shrink: true } };
@@ -65,6 +66,17 @@ function searchRow(query, setQuery, label) {
         onChange={(event) => setQuery(event.target.value)}
         // Typing must not jump to a row that starts with the typed letter.
         onKeyDown={(event) => {
+          // Arrows move from the search box into the list; there the list's
+          // own arrow keys and Enter work.
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            event.stopPropagation();
+            const items = event.currentTarget.closest("ul").querySelectorAll("li[data-value]");
+            // With text typed, Down goes to the first match, not "All clients".
+            const first = query && items.length > 1 ? 1 : 0;
+            items[event.key === "ArrowDown" ? first : items.length - 1]?.focus();
+            return;
+          }
           if (event.key !== "Escape") event.stopPropagation();
         }}
         placeholder={label}
@@ -97,6 +109,8 @@ export function RecordingFilters({ accounts, projects, values }) {
     () => String(values.tz),
   );
   const form = useRef(null);
+  const router = useRouter();
+  const [clearing, startClearing] = useTransition();
   // No project box, but a link from the Projects page can still carry a
   // project; choosing a client drops it. The URL wins when it changes.
   const [project, setProject] = useState(values.project);
@@ -218,12 +232,17 @@ export function RecordingFilters({ accounts, projects, values }) {
         </TextField>
 
         {filtered && (
-          <LinkButton href="/dashboard" color="inherit" sx={{ height: 40, color: "text.secondary", flex: "0 0 auto" }}>
+          <Button
+            onClick={() => startClearing(() => router.replace("/dashboard", { scroll: false }))}
+            disabled={clearing}
+            color="inherit"
+            sx={{ height: 40, color: "text.secondary", flex: "0 0 auto" }}
+          >
             Clear
-          </LinkButton>
+          </Button>
         )}
       </Box>
-      <FilterProgress />
+      <FilterProgress loading={clearing} />
     </Paper>
   );
 }

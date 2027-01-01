@@ -81,6 +81,9 @@ async function Recordings({ searchParams }) {
   const selected = data.accounts.find((account) => account.id === filters.account);
   const filtered = Boolean(filters.q || filters.account || filters.from || filters.to || filters.status || filters.project || filters.client);
 
+  const clientIds = filters.client.split(",");
+  const client = data.projects.flatMap((p) => p.clients).find((c) => clientIds.includes(c.id));
+
   return (
     <>
       <Stack
@@ -94,8 +97,9 @@ async function Recordings({ searchParams }) {
           </Typography>
           <Typography color="textSecondary">
             {data.total.toLocaleString("en")} {data.total === 1 ? "recording" : "recordings"}
+            {client && ` for ${client.name}`}
             {selected && ` from ${selected.email ?? selected.label ?? "this account"}`}
-            {!selected && data.accounts.length > 1 && ` from ${data.accounts.length} accounts`}
+            {!selected && !client && data.accounts.length > 1 && ` from ${data.accounts.length} accounts`}
           </Typography>
         </Box>
         {admin && <SyncButton initialStatus={sync} />}

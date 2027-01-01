@@ -7,6 +7,7 @@ import { api, isMediaPath } from "./routes/api.js";
 import { publicRoutes } from "./routes/public.js";
 import { errorHandler, notFound } from "./middleware/error.js";
 import { startSync } from "./services/sync.js";
+import { scheduleMatching } from "./services/projects.js";
 
 const app = express();
 
@@ -55,6 +56,8 @@ app.use(errorHandler);
 
 app.listen(env.PORT, () => {
   console.log(`API running on http://localhost:${env.PORT}`);
+  // The matching rule may have changed. Skipped in "npm run dev", which restarts on every save.
+  if (process.env.npm_lifecycle_event !== "dev") scheduleMatching("all");
 });
 
 // Automatic sync of every connected Fathom account. A sync that is still

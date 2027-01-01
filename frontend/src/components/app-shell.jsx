@@ -5,14 +5,17 @@ import Container from "@mui/material/Container";
 import Skeleton from "@mui/material/Skeleton";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import HistoryIcon from "@mui/icons-material/History";
+import LinkOffIcon from "@mui/icons-material/LinkOff";
 import ManageAccountsOutlinedIcon from "@mui/icons-material/ManageAccountsOutlined";
 import PeopleOutlinedIcon from "@mui/icons-material/PeopleOutlined";
 import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
 import { getCurrentUser } from "@/lib/auth";
 import { Brand } from "./brand";
 import { GlobalSearch } from "./global-search";
+import { MappedToast } from "./mapped-toast";
 import { NavItem } from "./nav-item";
 import { ThemeToggle } from "./theme-toggle";
+import { UnmappedCount } from "./unmapped-count";
 import { UnsortedBell } from "./unsorted-bell";
 import { UserMenu } from "./user-menu";
 
@@ -23,6 +26,7 @@ const TOPBAR_HEIGHT = 64;
 const NAV = [
   { key: "recordings", label: "Recordings", href: "/dashboard", icon: VideoLibraryOutlinedIcon },
   { key: "projects", label: "Client-Projects", href: "/projects", icon: FolderOutlinedIcon },
+  { key: "unmapped", label: "Unmapped", href: "/unmapped", icon: LinkOffIcon, sortersOnly: true },
   { key: "accounts", label: "Fathom accounts", href: "/accounts", icon: ManageAccountsOutlinedIcon, adminOnly: true },
   { key: "users", label: "Users", href: "/users", icon: PeopleOutlinedIcon, adminOnly: true },
   { key: "activity", label: "Activity", href: "/activity", icon: HistoryIcon, adminOnly: true },
@@ -72,7 +76,7 @@ export function AppShell({ children, active, maxWidth = "md" }) {
         <Box component="nav" aria-label="Main" sx={{ display: "flex", flexDirection: "column", gap: 0.5, flexGrow: 1, minHeight: 0, overflowY: "auto" }}>
           {/* Until the user is known, only the items everyone may use are
               shown, so admin items never flash up for other users. */}
-          <Suspense fallback={<NavItems active={active} />}>
+          <Suspense fallback={<NavItems active={typeof active === "string" ? active : undefined} />}>
             <NavItems active={active} withAdmin />
           </Suspense>
         </Box>
@@ -115,6 +119,7 @@ export function AppShell({ children, active, maxWidth = "md" }) {
         <Container component="main" maxWidth={maxWidth} sx={{ py: { xs: 2.5, md: 3 }, px: { xs: 2, sm: 3, md: 5 } }}>
           {children}
         </Container>
+        <MappedToast />
       </Box>
     </Box>
   );
@@ -122,10 +127,12 @@ export function AppShell({ children, active, maxWidth = "md" }) {
 
 // Admin-only items are left out for everyone else (the backend refuses those
 // pages to non-admins anyway; this just avoids showing dead links).
+// `active` may be a promise, when the page reads it from its URL.
 async function NavItems({ active, withAdmin }) {
-  const admin = withAdmin ? (await getCurrentUser()).admin : false;
-  return NAV.filter((item) => !item.adminOnly || admin).map(({ key, label, href, icon: Icon }) => (
-    <NavItem key={key} href={href} label={label} icon={<Icon sx={{ fontSize: 19 }} />} selected={key === active} />
+  const current = await active;
+  const { admin, manager } = withAdmin ? await getCurrentUser() : {};
+  return NAV.filter((item) => (!item.adminOnly || admin) && (!item.sortersOnly || admin || manager)).map(({ key, label, href, icon: Icon }) => (
+    <NavItem key={key} href={href} label={label} icon={<Icon sx={{ fontSize: 19 }} />} selected={key === current} extra={key === "unmapped" ? <UnmappedCount /> : null} />
   ));
 }
 
