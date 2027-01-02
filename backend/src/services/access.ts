@@ -14,8 +14,9 @@ type User = { id: string; app_metadata?: { role?: unknown } };
 // No project got this recording: nothing found, or two matched equally.
 export const UNSORTED = ["unassigned", "review"];
 type Placed = { project_id?: string | null; project_status?: string | null; client_ids?: string[] | null };
+// A call marked "No client" counts too, so a manager can open it and change it back.
 export const isUnsorted = (recording: Placed): boolean =>
-  !recording.project_id && UNSORTED.includes(recording.project_status ?? "");
+  !recording.project_id && [...UNSORTED, "manual"].includes(recording.project_status ?? "");
 
 // projectIds: the projects the user is a member of (they still decide which
 // clients the user has). clientIds: every client id with the name of one of

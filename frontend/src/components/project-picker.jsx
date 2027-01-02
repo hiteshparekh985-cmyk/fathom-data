@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Chip from "@mui/material/Chip";
 import MenuItem from "@mui/material/MenuItem";
@@ -8,6 +8,7 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { setRecordingProject } from "@/app/actions/projects";
+import { MAPPED, UNDONE } from "@/lib/events";
 
 const STATUS_TEXT = {
   auto: "Matched automatically: a client was on this call.",
@@ -18,11 +19,12 @@ const STATUS_TEXT = {
 };
 
 const key = (name) => name.trim().toLowerCase();
+const NONE = "__none"; // the "No client" choice
 
 // The recording's client, with a drop-down to set it by hand. A client that
 // exists in several projects (same name) asks which project. "Automatic"
 // hands the recording back to matching (it can take a moment to be matched again).
-export function ProjectPicker({ recordingId, projectId, status, clientIds, projects }) {
+export function ProjectPicker({ recordingId, projectId, status, clientIds, projects, onSaved }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -42,29 +44,61 @@ export function ProjectPicker({ recordingId, projectId, status, clientIds, proje
   const found = options.filter(([, entry]) => entry.ids.some((id) => clientIds.includes(id)));
 
   // The client shown as chosen: for a hand-set project, the found client that is in it.
-  const [picked, setPicked] = useState(() =>
-    manual ? (found.find(([, entry]) => entry.projects.some((p) => p.id === projectId))?.[0] ?? "") : "",
-  );
+  const [picked, setPicked] = useState(() => {
+    if (manual && !projectId) return NONE;
+    return manual ? (found.find(([, entry]) => entry.projects.some((p) => p.id === projectId))?.[0] ?? "") : "";
+  });
+  // After Undo, show the earlier choice again, even if the page data never changed.
+  useEffect(() => {
+    const reset = (event) => {
+      if (event.detail?.recordingId !== recordingId) return;
+      const { previous } = event.detail;
+      if (previous?.noClient) {
+        setPicked(NONE);
+        return;
+      }
+      const earlier = projects.flatMap((p) => p.clients).find((c) => c.id === previous?.clientId);
+      setPicked(earlier ? key(earlier.name) : "");
+    };
+    window.addEventListener(UNDONE, reset);
+    return () => window.removeEventListener(UNDONE, reset);
+  }, [recordingId, projects]);
+
   const entry = picked ? byName.get(picked) : null;
   // A client in several projects: the first project (by name) is saved, and
   // the project drop-down below can change it. Access follows the client.
   const several = Boolean(entry) && entry.projects.length > 1;
   const statusText = several
     ? `${entry.name} is in ${entry.projects.length} projects. The project is optional: change it only if it matters.`
-    : (STATUS_TEXT[status] ?? "");
+    : manual && !projectId
+      ? "Marked as no client. It will not be matched automatically."
+      : (STATUS_TEXT[status] ?? "");
 
-  const save = (id) =>
+  // `name` is the chosen client; its id inside the project is saved with it.
+  const save = (id, name = picked, noClient = false) =>
     startTransition(async () => {
       setError("");
-      const outcome = await setRecordingProject(recordingId, id || null);
+      const clientId = projects.find((p) => p.id === id)?.clients.find((c) => key(c.name) === name)?.id ?? null;
+      const outcome = await setRecordingProject(recordingId, id || null, clientId, noClient);
       if (outcome.error) setError(outcome.error);
-      else router.refresh();
+      else {
+        if (id || noClient) {
+          const previous = manual ? { projectId, clientId: clientIds[0] ?? null, noClient: !projectId } : null;
+          window.dispatchEvent(new CustomEvent(MAPPED, { detail: { recordingId, name: byName.get(name)?.name, previous } }));
+        } else {
+          // Back to automatic: the mapping was removed.
+          window.dispatchEvent(new Event(UNDONE));
+        }
+        router.refresh();
+        onSaved?.();
+      }
     });
 
   const chooseClient = (value) => {
     setPicked(value);
     if (!value) save("");
-    else save([...byName.get(value).projects].sort((a, b) => a.name.localeCompare(b.name))[0].id);
+    else if (value === NONE) save("", "", true);
+    else save([...byName.get(value).projects].sort((a, b) => a.name.localeCompare(b.name))[0].id, value);
   };
 
   return (
@@ -82,6 +116,7 @@ export function ProjectPicker({ recordingId, projectId, status, clientIds, proje
         <MenuItem value="">
           {!manual && projectId ? `Automatic (${projects.find((p) => p.id === projectId)?.name ?? "project"})` : "Automatic"}
         </MenuItem>
+        <MenuItem value={NONE}>No client</MenuItem>
         {options.map(([name, item]) => (
           <MenuItem key={name} value={name}>
             {item.name}

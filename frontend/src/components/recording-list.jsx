@@ -14,6 +14,7 @@ import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import { formatDuration } from "@/lib/format";
 import { hueOf, initialsOf } from "@/lib/people";
+import { ProjectPicker } from "./project-picker";
 import { RecordingThumbnail } from "./recording-thumbnail";
 
 const GRID = {
@@ -59,7 +60,9 @@ function PendingOverlay() {
 // Days depend on the visitor's timezone, so the groups are built in the
 // browser; the server sends plain placeholders of the same size.
 // With grouped=false (sorting by title) the cards are shown as one flat grid.
-export function RecordingList({ items, projects = [], grouped = true }) {
+// With sortable=true each card also has the client drop-down. `back` is added
+// to the card links, so the recording page knows where to go back to.
+export function RecordingList({ items, projects = [], grouped = true, sortable = false, back }) {
   const projectLabel = labeller(projects);
   const inBrowser = useSyncExternalStore(
     () => () => {},
@@ -97,7 +100,7 @@ export function RecordingList({ items, projects = [], grouped = true }) {
           )}
           <Box sx={GRID}>
             {group.items.map((recording) => (
-              <RecordingCard key={recording.recording_id} recording={recording} showDate={!grouped} project={projectLabel(recording)} />
+              <RecordingCard key={recording.recording_id} recording={recording} showDate={!grouped} project={projectLabel(recording)} picker={sortable ? projects : null} back={back} />
             ))}
           </Box>
         </Box>
@@ -143,14 +146,16 @@ function labeller(projects) {
   return (recording) => {
     const clients = (recording.client_ids ?? []).map((id) => clientNames.get(id)).filter(Boolean).join(", ");
     let project = projectNames.get(recording.project_id) ?? "";
+    // A project named after its client is not shown twice.
+    const same = project.toLowerCase() === clients.toLowerCase();
     if (recording.project_status === "review") project = "Needs review";
     else if (project && recording.project_status === "unsure") project += " (unsure)";
-    const label = [project, clients].filter(Boolean).join(" · ");
+    const label = [project, same ? "" : clients].filter(Boolean).join(" · ");
     return label || null;
   };
 }
 
-function RecordingCard({ recording, showDate, project }) {
+function RecordingCard({ recording, showDate, project, picker, back }) {
   // display_title: who the call was with, for calls Fathom left untitled.
   const title = recording.display_title || recording.title || recording.meeting_title || "Untitled recording";
   const duration = formatDuration(recording.recording_start_time, recording.recording_end_time);
@@ -183,6 +188,11 @@ function RecordingCard({ recording, showDate, project }) {
           boxShadow: "0 2px 4px rgba(0, 0, 0, 0.05), 0 16px 36px rgba(0, 0, 0, 0.12)",
           transform: "translateY(-3px)",
         },
+        // Keyboard focus only (Tab): a border in the theme colour, not on mouse click.
+        "&:has(:focus-visible)": {
+          borderColor: "primary.main",
+          boxShadow: "0 0 0 1px var(--mui-palette-primary-main)",
+        },
         "&:hover .play, &:focus-within .play": { opacity: 1 },
         "@media (prefers-reduced-motion: reduce)": {
           transition: "none",
@@ -192,7 +202,7 @@ function RecordingCard({ recording, showDate, project }) {
     >
       <ButtonBase
         component={NextLink}
-        href={`/recordings/${recording.recording_id}`}
+        href={`/recordings/${recording.recording_id}${back ? `?${back}` : ""}`}
         sx={{ display: "block", width: "100%", textAlign: "left", flexGrow: 1 }}
       >
         {/* The cover is a frame of the video; until there is one, it shows who took part. */}
@@ -328,13 +338,34 @@ function RecordingCard({ recording, showDate, project }) {
               rel="noopener noreferrer"
               aria-label={`Open ${title} in Fathom`}
               size="small"
-              sx={{ mr: -0.75 }}
+              sx={{
+                mr: -0.75,
+                // Keyboard focus only (Tab): ring and teal icon.
+                "&.Mui-focusVisible": {
+                  color: "primary.main",
+                  outline: "2px solid",
+                  outlineColor: "primary.main",
+                },
+              }}
             >
               <OpenInNewIcon sx={{ fontSize: 17 }} />
             </IconButton>
           </Tooltip>
         )}
       </Box>
+
+      {picker && (
+        <Box sx={{ px: 2, pb: 1.5 }}>
+          <ProjectPicker
+            key={`${recording.project_status}-${recording.project_id}-${recording.client_ids}`}
+            recordingId={recording.recording_id}
+            projectId={recording.project_id}
+            status={recording.project_status}
+            clientIds={recording.client_ids ?? []}
+            projects={picker}
+          />
+        </Box>
+      )}
     </Paper>
   );
 }

@@ -191,11 +191,17 @@ async function readImport(text: string, format: "csv" | "tsv") {
 
   const result: ImportResult = { projectsAdded: 0, projectsUpdated: 0, clientsAdded: 0, skippedRows: 0 };
   const groups = new Map<string, { name: string; clients: ClientInput[] }>();
+  const existing = new Map((await loadProjects()).map((project) => [key(project.name), project]));
   for (const row of rows.slice(0, MAX_ROWS)) {
     // One cell may list several projects: "Gesher ERP Platform, Gesher Freight Platform".
-    const projects = names(row[projectCol], /,/);
     const client = names(row[clientCol], /$^/)[0] ?? "";
-    if (projects.length === 0 || client.length > MAX_NAME) {
+    let projects = names(row[projectCol], /,/);
+    // No project given: the one that already has this client, else the client's name.
+    if (projects.length === 0 && client) {
+      const owner = [...existing.values()].find((p) => p.clients.some((c) => key(c.name) === key(client)));
+      projects = [owner?.name ?? client];
+    }
+    if (!client) {
       result.skippedRows += 1;
       continue;
     }
@@ -203,11 +209,10 @@ async function readImport(text: string, format: "csv" | "tsv") {
     for (const project of projects) {
       const group = groups.get(key(project)) ?? { name: project, clients: [] };
       groups.set(key(project), group);
-      if (client) group.clients.push({ name: client, aliases });
+      group.clients.push({ name: client, aliases });
     }
   }
 
-  const existing = new Map((await loadProjects()).map((project) => [key(project.name), project]));
   for (const [name, group] of groups) {
     const project = existing.get(name);
     const newClients = new Set(group.clients.map((client) => key(client.name)));
@@ -230,7 +235,7 @@ function readHeader(cells: string[]): { project: number; client: number; other: 
   const find = (pattern: RegExp) => cells.findIndex((cell) => pattern.test(cell));
   const project = find(/project/i);
   const client = find(/client/i);
-  if (project < 0 || client < 0) return null;
+  if (client < 0) return null; // the project column is optional
   return { project, client, other: find(/spelling|alias|other/i) };
 }
 
@@ -314,6 +319,7 @@ type MatchRow = {
   recording_id: number;
   project_id: string | null;
   project_status: ProjectStatus;
+  client_ids: string[] | null;
   speakers: unknown;
   calendar_invitees: unknown;
   transcript: unknown;
@@ -358,7 +364,10 @@ export function decide(row: MatchRow, all: Matcher[]): Decision {
   }
 
   if (row.project_status === "manual") {
-    const clients = row.project_id ? (found.get(row.project_id)?.clients ?? []) : [];
+    // Keep the clients chosen by hand that are still in the project, and add any found.
+    const own = all.filter(({ client }) => client.project_id === row.project_id).map(({ client }) => client.id);
+    const kept = (row.client_ids ?? []).filter((id) => own.includes(id));
+    const clients = [...new Set([...kept, ...(found.get(row.project_id ?? "")?.clients ?? [])])];
     return { project_id: row.project_id, project_status: "manual", client_ids: clients };
   }
 
@@ -409,7 +418,7 @@ async function matchRecordings(scope: Scope): Promise<void> {
   for (;;) {
     let query = supabase
       .from("recordings")
-      .select("recording_id,project_id,project_status,speakers,calendar_invitees,transcript")
+      .select("recording_id,project_id,project_status,client_ids,speakers,calendar_invitees,transcript")
       .gt("recording_id", after)
       .order("recording_id")
       .limit(PAGE);
@@ -437,16 +446,26 @@ async function saveMatch(recordingId: number, decision: Decision, matchedAt: str
 export async function setRecordingProject(
   recordingId: number,
   projectId: string | null,
-): Promise<"ok" | "no_recording" | "no_project"> {
+  clientId: string | null = null,
+  noClient = false,
+): Promise<"ok" | "no_recording" | "no_project" | "no_client"> {
+  let clientIds: string[] = [];
   if (projectId) {
     const { data, error } = await supabase.from("projects").select("id").eq("id", projectId).maybeSingle();
     if (error) fail("Loading project", error);
     if (!data) return "no_project";
+    const clients = await supabase.from("project_clients").select("id").eq("project_id", projectId);
+    if (clients.error) fail("Loading clients", clients.error);
+    const ids = clients.data.map((client) => client.id as string);
+    if (clientId && !ids.includes(clientId)) return "no_client";
+    // From the bell only a project is chosen: a project's only client is meant.
+    clientIds = clientId ? [clientId] : ids.length === 1 ? ids : [];
   }
   const fields = {
     project_id: projectId,
-    project_status: projectId ? "manual" : "unassigned",
-    client_ids: [],
+    // "No client" is a hand choice too, so matching leaves it alone.
+    project_status: projectId || noClient ? "manual" : "unassigned",
+    client_ids: clientIds,
     project_matched_at: null,
   };
   const { data, error } = await supabase.from("recordings").update(fields).eq("recording_id", recordingId).select("recording_id");

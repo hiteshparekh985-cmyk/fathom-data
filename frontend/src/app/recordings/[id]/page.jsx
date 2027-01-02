@@ -29,21 +29,41 @@ import { formatDuration } from "@/lib/format";
 
 export const metadata = { title: "Recording" };
 
-export default function RecordingPage({ params }) {
+// The lists, other than Recordings, a recording can be opened from (?from=).
+const PARENTS = {
+  unmapped: { href: "/unmapped", label: "Unmapped recordings" },
+  "no-client": { href: "/unmapped?view=none", label: "No client recordings" },
+};
+
+// The list to go back to, on the page it was left at.
+async function parentOf(searchParams) {
+  const { from, page } = await searchParams;
+  if (!Object.hasOwn(PARENTS, from)) return { href: "/dashboard", label: "All recordings", nav: "recordings" };
+  const { href, label } = PARENTS[from];
+  const number = Number.parseInt(page, 10);
+  const suffix = number > 1 ? `${href.includes("?") ? "&" : "?"}page=${number}` : "";
+  return { href: href + suffix, label, nav: "unmapped" };
+}
+
+export default function RecordingPage({ params, searchParams }) {
   return (
-    <AppShell active="recordings" maxWidth={false}>
-      <LinkButton
-        href="/dashboard"
-        color="inherit"
-        startIcon={<ArrowBackIcon />}
-        sx={{ mb: 2, ml: -1.5, color: "text.secondary" }}
-      >
-        All recordings
-      </LinkButton>
+    <AppShell active={parentOf(searchParams).then((parent) => parent.nav)} maxWidth={false}>
+      <Suspense fallback={<Box sx={{ height: 52 }} />}>
+        <BackLink searchParams={searchParams} />
+      </Suspense>
       <Suspense fallback={<RecordingSkeleton />}>
-        <Recording params={params} />
+        <Recording params={params} searchParams={searchParams} />
       </Suspense>
     </AppShell>
+  );
+}
+
+async function BackLink({ searchParams }) {
+  const parent = await parentOf(searchParams);
+  return (
+    <LinkButton href={parent.href} color="inherit" startIcon={<ArrowBackIcon />} sx={{ mb: 2, ml: -1.5, color: "text.secondary" }}>
+      {parent.label}
+    </LinkButton>
   );
 }
 
@@ -53,8 +73,10 @@ function clientNames(projects, ids = []) {
   return ids.map((id) => names.get(id)).filter(Boolean);
 }
 
-async function Recording({ params }) {
+async function Recording({ params, searchParams }) {
   const { id } = await params;
+  // Newer / older follow all recordings, so they are hidden for the other lists.
+  const fromList = (await parentOf(searchParams)).nav !== "recordings";
   if (!/^\d{1,18}$/.test(id)) notFound();
   // Only admins may move a recording to another project (the backend
   // enforces it); everyone else just sees the project's name.
@@ -131,7 +153,7 @@ async function Recording({ params }) {
         )}
       </Stack>
 
-      <Neighbors newer={recording.neighbors?.newer} older={recording.neighbors?.older} />
+      {!fromList && <Neighbors newer={recording.neighbors?.newer} older={recording.neighbors?.older} />}
 
       <Box
         sx={{
@@ -179,6 +201,7 @@ async function Recording({ params }) {
             {admin && projects && recording.project_status && (
               <Detail label="Client">
                 <ProjectPicker
+                  key={`${recording.project_status}-${recording.project_id}-${recording.client_ids}`}
                   recordingId={recording.recording_id}
                   projectId={recording.project_id ?? ""}
                   status={recording.project_status}

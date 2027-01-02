@@ -10,7 +10,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 // One entry of the navigation sidebar. `icon` is an already rendered icon.
 // The current section sits in a tinted row. Below md the sidebar is narrow:
 // only the icon shows, and its name appears as a tooltip.
-export function NavItem({ href, label, icon, selected }) {
+export function NavItem({ href, label, icon, selected, extra }) {
   const narrow = useMediaQuery((theme) => theme.breakpoints.down("md"));
   return (
     <Tooltip title={narrow ? label : ""} placement="right">
@@ -43,6 +43,7 @@ export function NavItem({ href, label, icon, selected }) {
       <Box component="span" sx={{ display: { xs: "none", md: "inline" } }}>
         {label}
       </Box>
+      {extra}
     </ButtonBase>
     </Tooltip>
   );

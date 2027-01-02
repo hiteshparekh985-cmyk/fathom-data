@@ -57,6 +57,8 @@ function recordingsOf(project, client = project.clients.length === 1 ? project.c
 // Initials from the words of a name only: "Edimi (eDIMI)" gives "EE", not "E(".
 const projectInitials = (name) => initialsOf(name.replace(/[^\p{L}\p{N}]+/gu, " ").trim() || name);
 const FIELD_LABEL = { display: "block", fontWeight: 600, fontSize: 14, mb: 0.75 };
+// What people are assigned to: the project's clients.
+const clientsOf = (project) => project?.clients.map((client) => client.name).join(", ") || project?.name;
 const plural = (count, word) => `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
 
 // Shown on hovering a client: every project of that client.
@@ -206,9 +208,13 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
       router.refresh();
     });
 
+  // The client is what counts: a project left unnamed takes its first client's name.
+  const firstClient = editing ? toClients(editing.clients)[0]?.name : undefined;
+  const projectName = editing?.name.trim() || firstClient || "";
+
   const save = () =>
     run(
-      () => saveProject(editing.id, editing.name.trim(), toClients(editing.clients)),
+      () => saveProject(editing.id, projectName, toClients(editing.clients)),
       ({ pending: waiting }) => {
         setEditing(null);
         setMessage(
@@ -233,7 +239,7 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
       () => saveMembers(membersOf.project.id, membersOf.userIds),
       () => {
         setMembersOf(null);
-        setMessage({ severity: "success", text: `Members of ${membersOf.project.name} saved.` });
+        setMessage({ severity: "success", text: `People assigned to ${clientsOf(membersOf.project)} saved.` });
       },
     );
 
@@ -271,7 +277,7 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
           <Typography variant="h4" component="h1">
             Clients
           </Typography>
-          <Typography color="textSecondary">Recordings are matched to a project by its clients&apos; names.</Typography>
+          <Typography color="textSecondary">Recordings are matched to clients by name.</Typography>
         </Box>
         {(canEdit || canRequest) && (
           // Up to three buttons: wrap onto a second line on narrow screens.
@@ -284,7 +290,7 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
               </Button>
             )}
             <Button variant="contained" startIcon={<AddIcon />} disabled={pending} onClick={() => setEditing({ id: null, name: "", clients: [blankClient()] })}>
-              Add project
+              Add client
             </Button>
           </Stack>
         )}
@@ -302,7 +308,7 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
           <Typography sx={{ fontWeight: 600, mb: 0.5 }}>No projects yet</Typography>
           <Typography color="textSecondary">
             {canEdit
-              ? <>Add one, or import a file with the columns Project, Client, Other spellings (separated by &quot;;&quot;).</>
+              ? <>Add one, or import a file with the headings Client, Project (optional), Other spellings (separated by &quot;;&quot;).</>
               : canRequest
                 ? "Add one; an admin approves it before it is used."
                 : "Ask an admin to add one."}
@@ -324,7 +330,7 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
                     <TableCell>Clients</TableCell>
                     <TableCell>Project</TableCell>
                     <TableCell align="right">Recordings</TableCell>
-                    {canEdit && <TableCell align="right">Members</TableCell>}
+                    {canEdit && <TableCell align="right">Assigned people</TableCell>}
                     {(canEdit || canRequest) && <TableCell align="right">Actions</TableCell>}
                   </TableRow>
                 </TableHead>
@@ -415,12 +421,12 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
                             </span>
                           </Tooltip>
                           {canEdit && (
-                            <Tooltip title="Members">
+                            <Tooltip title="Assigned people">
                               <span>
                                 <IconButton
                                   size="small"
                                   disabled={pending}
-                                  aria-label={`Members of ${project.name}`}
+                                  aria-label={`People assigned to ${clientsOf(project)}`}
                                   onClick={() => setMembersOf({ project, userIds: project.members ?? [] })}
                                 >
                                   <GroupOutlinedIcon fontSize="small" />
@@ -471,10 +477,10 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
           </Box>
           <Box sx={{ flex: 1 }}>
             <Typography component="h2" sx={{ fontWeight: 600, fontSize: 18 }}>
-              {editing?.id ? "Edit client project" : "New client project"}
+              {editing?.id ? "Edit client" : "New client"}
             </Typography>
             <Typography color="textSecondary" sx={{ fontSize: 13.5 }}>
-              Meetings are added to this project when a client attends, is invited, or is named often.
+              Meetings are added when the client attends, is invited, or is named often.
               {!canEdit && " An admin approves your changes before they are used."}
             </Typography>
           </Box>
@@ -546,12 +552,12 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
           </Button>
 
           <Typography component="label" htmlFor="project-name" sx={{ ...FIELD_LABEL, mt: 3.5 }}>
-            Project name
+            Project name (optional)
           </Typography>
           <TextField
             id="project-name"
             fullWidth
-            placeholder="e.g. Website redesign"
+            placeholder="Left blank, the client's name is used"
             value={editing?.name ?? ""}
             onChange={(e) => setEditing({ ...editing, name: e.target.value })}
             slotProps={{ htmlInput: { maxLength: 120 } }}
@@ -562,8 +568,8 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
           <Button color="inherit" onClick={() => setEditing(null)} disabled={pending}>
             Cancel
           </Button>
-          <Button variant="contained" onClick={save} disabled={pending || !editing?.name.trim()} sx={{ minWidth: 120 }}>
-            {pending ? "Saving..." : !canEdit ? "Send for approval" : editing?.id ? "Save changes" : "Create project"}
+          <Button variant="contained" onClick={save} disabled={pending || !firstClient} sx={{ minWidth: 120 }}>
+            {pending ? "Saving..." : !canEdit ? "Send for approval" : editing?.id ? "Save changes" : "Add client"}
           </Button>
         </DialogActions>
       </Dialog>
@@ -593,10 +599,10 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
           </Box>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography component="h2" noWrap sx={{ fontWeight: 600, fontSize: 18 }}>
-              Members of {membersOf?.project.name}
+              People assigned to {clientsOf(membersOf?.project)}
             </Typography>
             <Typography color="textSecondary" sx={{ fontSize: 13.5 }}>
-              Members can log in and see this project&apos;s recordings, transcripts and videos. Admins always see everything.
+              They can log in and see this client&apos;s recordings, transcripts and videos. Admins always see everything.
             </Typography>
           </Box>
           <IconButton aria-label="Close" onClick={() => setMembersOf(null)} disabled={pending} sx={{ alignSelf: "flex-start" }}>
@@ -626,7 +632,7 @@ export function ProjectManager({ projects, canEdit, canRequest = false, requests
             Cancel
           </Button>
           <Button variant="contained" onClick={saveMemberList} disabled={pending} sx={{ minWidth: 120 }}>
-            {pending ? "Saving..." : "Save members"}
+            {pending ? "Saving..." : "Save"}
           </Button>
         </DialogActions>
       </Dialog>
@@ -806,7 +812,7 @@ function ImportPreviewDialog({ importing, pending, onClose, onConfirm }) {
               <Paper variant="outlined" sx={{ py: 5, px: 3, textAlign: "center", borderRadius: 1.5 }}>
                 <Typography sx={{ fontWeight: 600, mb: 0.5 }}>No projects found in this file</Typography>
                 <Typography color="textSecondary" sx={{ fontSize: 14 }}>
-                  Expected columns: Project, Client, Other spellings (separated by &quot;;&quot;).
+                  Expected headings: Client, Project (optional), Other spellings (separated by &quot;;&quot;).
                 </Typography>
               </Paper>
             ) : (

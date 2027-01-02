@@ -32,7 +32,7 @@ import { addUser, removeUser, resetUserPassword, saveUser } from "@/app/actions/
 const ROLES = [
   { value: "admin", label: "Admin", color: "error", help: "Full access, manages users and projects." },
   { value: "manager", label: "Manager", color: "warning", help: "Requests project changes; admin approves." },
-  { value: "developer", label: "Developer", color: "primary", help: "Sees recordings of assigned projects." },
+  { value: "developer", label: "Developer", color: "primary", help: "Sees recordings of assigned clients." },
 ];
 const roleInfo = (value) => ROLES.find((role) => role.value === value) ?? ROLES[2];
 
@@ -295,7 +295,7 @@ export function UserManager({ users, meId }) {
         <DialogTitle>Delete user?</DialogTitle>
         <DialogContent>
           <Typography>
-            <strong>{toDelete?.email}</strong> will lose access and be removed from all projects. This cannot be undone.
+            <strong>{toDelete?.email}</strong> will lose access and be removed from all clients. This cannot be undone.
           </Typography>
           {error && (
             <Alert severity="error" sx={{ mt: 2 }}>
@@ -344,7 +344,7 @@ export function UserManager({ users, meId }) {
           </Box>
           {secret?.isNew && (
             <Typography color="textSecondary" sx={{ mt: 2, fontSize: 13 }}>
-              Non-admins reach the app once they are added to a project (Projects, Members).
+              Non-admins reach the app once they are assigned a client (Client-Projects, Assigned people).
             </Typography>
           )}
         </DialogContent>

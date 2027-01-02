@@ -31,6 +31,11 @@ export async function getUnsorted() {
   return result.unavailable ? null : result;
 }
 
+export async function getUnmappedCount() {
+  const result = await call("/api/recordings/unmapped-count");
+  return result.unavailable ? null : result;
+}
+
 async function call(path, init) {
   try {
     return await api(path, init);

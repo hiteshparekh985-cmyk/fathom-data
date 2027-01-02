@@ -5,7 +5,7 @@ import { api, isApiError, isNetworkError } from "@/lib/api";
 // All return { ok: true } (plus data) or { error: "..." } for the page to show.
 
 function failure(error, fallback) {
-  if (isApiError(error) && error.code === "duplicate_name") return { error: "A project with this name already exists." };
+  if (isApiError(error) && error.code === "duplicate_name") return { error: "This name is already used. Enter a different project name." };
   if (isApiError(error) && error.code === "admin_only") return { error: "Only an admin can change projects and clients." };
   if (isApiError(error) && error.code === "request_gone") {
     return { error: "This request was already decided, or its project was deleted. The page has been refreshed." };
@@ -63,12 +63,12 @@ export async function saveMembers(projectId, userIds) {
 }
 
 // Sets a recording's project by hand. projectId null hands it back to
-// automatic matching.
-export async function setRecordingProject(recordingId, projectId) {
+// automatic matching. clientId (optional) is the client chosen with it.
+export async function setRecordingProject(recordingId, projectId, clientId = null, noClient = false) {
   try {
     await api(`/api/recordings/${encodeURIComponent(recordingId)}/project`, {
       method: "PUT",
-      body: JSON.stringify({ project_id: projectId }),
+      body: JSON.stringify({ project_id: projectId, client_id: clientId, no_client: noClient }),
     });
     return { ok: true };
   } catch (error) {

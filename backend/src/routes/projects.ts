@@ -42,7 +42,8 @@ export const projects = Router();
 const name = z.string().trim().min(1).max(120);
 const projectBody = z.object({
   name,
-  clients: z.array(z.object({ name, aliases: z.array(name).max(20).default([]) })).max(100).default([]),
+  // The client is required: it is what recordings and access go by.
+  clients: z.array(z.object({ name, aliases: z.array(name).max(20).default([]) })).min(1).max(100),
 });
 // The file is read in the browser and sent as text (the JSON limit is 100 kB).
 const importBody = z.object({ format: z.enum(["csv", "tsv"]), text: z.string().min(1).max(90_000), preview: z.boolean().optional() });
